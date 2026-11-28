@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Distributed group chat"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "nicegui>=4.1.0",
+]
 
 [dependency-groups]
 dev = [
