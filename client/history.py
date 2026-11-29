@@ -40,6 +40,7 @@ class HistoryWriter:
                     "sender": message.sender,
                     "text": message.text,
                     "log_index": message.log_index,
+                    "sender_timestamp": message.sender_timestamp
                 },
                 file,
             )
@@ -71,6 +72,7 @@ class HistoryWriter:
                         sender=data["sender"],
                         text=data["text"],
                         log_index=data["log_index"],
+                        sender_timestamp=data["sender_timestamp"]
                     )
                 )
 
@@ -149,6 +151,7 @@ class HistoryWriter:
                         "sender": message.sender,
                         "text": message.text,
                         "log_index": message.log_index,
+                        "sender_timestamp": message.sender_timestamp
                     },
                     file,
                 )

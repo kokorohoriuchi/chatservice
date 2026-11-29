@@ -28,6 +28,7 @@ class ChatMessage:
 
     sender: str
     text: str
+    sender_timestamp: int  # Unix timestamp in nanoseconds, set by sending client
     log_index: int | None = None # None used by client because raft leader issues the log_index
 
 
@@ -81,7 +82,8 @@ def chat_message_to_dict(message: ChatMessage) -> dict[str, Any]:
     return {
         "sender": message.sender,
         "text": message.text,
-        "log_index": message.log_index
+        "log_index": message.log_index,
+        "sender_timestamp": message.sender_timestamp
     }
 
 
@@ -90,7 +92,8 @@ def chat_message_from_dict(data: dict[str, Any]) -> ChatMessage:
     return ChatMessage(
         sender=data["sender"],
         text=data["text"],
-        log_index=data["log_index"]
+        log_index=data["log_index"],
+        sender_timestamp=data["sender_timestamp"]
     )
 
 
@@ -105,6 +108,7 @@ def to_command(client_message: ClientMessage) -> Command:
         payload={
             "sender": client_message.sender,
             "text": client_message.payload["text"],
+            "sender_timestamp": client_message.payload["sender_timestamp"]
         }
     )
 
@@ -118,7 +122,8 @@ def from_command(command: Command, log_index: int) -> ChatMessage:
     return ChatMessage(
         sender=payload["sender"],
         text=payload["text"],
-        log_index=log_index
+        sender_timestamp=payload["sender_timestamp"],
+        log_index=log_index,
     )
 
 

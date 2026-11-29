@@ -80,10 +80,9 @@ class RaftClient:
                      self.host, self.port)
         
         if self.writer is None:
-            return ProposalResult(
-                accepted=False,
-                error="self.writer is None"
-            )
+            error_str = "Server not connected to raft node"
+            logger.warning("Sending PROPOSE_REQUEST failed: %s", error_str)
+            return ProposalResult(accepted=False, error=error_str)
 
         self.pending_proposal = asyncio.get_running_loop().create_future()
 
@@ -98,11 +97,8 @@ class RaftClient:
             )
         except Exception:
             error_str = "Error at write_message()"
-            logger.debug("Sending PROPOSE_REQUEST failed: %s", error_str)
-            return ProposalResult(
-                accepted=False,
-                error=error_str
-            )
+            logger.warning("Sending PROPOSE_REQUEST failed: %s", error_str)
+            return ProposalResult(accepted=False, error=error_str)
 
         try:
             return await asyncio.wait_for(
@@ -110,12 +106,10 @@ class RaftClient:
                 timeout=self.proposal_timeout,
             )
         except TimeoutError:
-            logger.debug("Receiving PROPOSAL_RESULT timed out")
+            error_str = "Receiving PROPOSAL_RESULT from raft node timed out"
+            logger.warning(error_str)
             self.pending_proposal = None
-            return ProposalResult(
-                accepted=False,
-                error="Raft node timeout"
-            )
+            return ProposalResult(accepted=False, error=error_str)
         
 
     def set_committed_entry_handler(self, handler: CommittedEntryHandler) -> None:
@@ -256,7 +250,5 @@ class RaftClient:
             )
             return
         finally:
-            logger.info(
-                "Stopped listening to raft node %s:%d", self.host, self.port,
-            )
+            logger.info("Stopped listening to raft node %s:%d", self.host, self.port)
             await self.close()

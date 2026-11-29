@@ -11,7 +11,6 @@ import asyncio
 import logging
 
 import chat_server.message as csmessage
-import raft.networking.serialization as serialization
 from chat_server.message import (
     ChatMessage,
     ClientMessage,
@@ -51,6 +50,8 @@ class ChatServer:
         then RaftClient.connect, then bind the client listener. Called by
         chat_server/__main__.py.
         """
+        logger.debug("Connecting to raft node %s:%s", self.raft_client.host, self.raft_client.port)
+        
         self.raft_client.set_committed_entry_handler(self.handle_committed_entry)
         
         await self.raft_client.connect()
@@ -164,6 +165,7 @@ class ChatServer:
         msg = ChatMessage(
             sender=entry.command.payload["sender"],
             text=entry.command.payload["text"],
+            sender_timestamp=entry.command.payload["sender_timestamp"],
             log_index=entry.index
         )
         
@@ -189,9 +191,15 @@ class ChatServer:
             )
             return
         
+        chat_messages: list[ChatMessage] = []
+        
+        for log_entry in history_reply.entries:
+            chat_message = csmessage.from_command(log_entry.command, log_index=log_entry.index)
+            chat_messages.append(chat_message)
+            
         server_msg = ServerMessage(
             type=ServerMessageType.JOIN_REPLY,
-            payload=serialization.to_dict(history_reply)
+            payload={"history": chat_messages}
         )
         
         await self._send_to_client(client_id, server_msg)

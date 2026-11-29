@@ -15,61 +15,69 @@ from chat_server.message import ChatMessage
 from chat_server.raft_client import RaftClient
 from chat_server.server import ChatServer
 from client.client import ChatClient
+from metrics import MetricsCollector
 from raft.networking import serialization
 from raft.networking.chat_api import ChatRaftMessageType
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+metrics_collector = MetricsCollector("blabla")
 
 # ----------------------------------------------------------------------
 # Module constants
 # ---------------------------------------------------------------------
 RAFT_IP = "127.0.0.1"
 SERVER_IP = "127.0.0.2"
-# CLIENT1_IP ="127.0.0.3"
-# CLIENT2_IP ="127.0.0.4"
+CLIENT1_IP ="127.0.0.3"
+CLIENT2_IP ="127.0.0.4"
 
 # ----------------------------------------------------------------------
 # Test data constants
 # ---------------------------------------------------------------------
-ARCEUS_MSG = {
-    "sender": "Arceus",
-    "text": "Hello I'm Arceus",
-}
+ARCEUS_MSG = ChatMessage(
+    sender="Arceus",
+    text="Hello I'm Arceus",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-BULBASAUR_MSG = {
-    "sender": "Bulbasaur",
-    "text": "Hello I'm Bulbasaur",
-}
+BULBASAUR_MSG = ChatMessage(
+    sender="Bulbasaur",
+    text="Hello I'm Bulbasaur",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-CHARIZARD_MSG = {
-    "sender": "Charizard",
-    "text": "Hello I'm Charizard",
-}
+CHARIZARD_MSG = ChatMessage(
+    sender="Charizard",
+    text="Hello I'm Charizard",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-DITTO_MSG = {
-    "sender": "Ditto",
-    "text": "Hello I'm Ditto.",
-}
+DITTO_MSG = ChatMessage(
+    sender="Ditto",
+    text="Hello I'm Ditto",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-EEVEE_MSG = {
-    "sender": "Eevee",
-    "text": "Hello I'm Eevee",
-}
+EEVEE_MSG = ChatMessage(
+    sender="Eevee",
+    text="Hello I'm Eevee",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-FROAKIE_MSG = {
-    "sender": "Froakie",
-    "text": "Hello I'm Froakie",
-}
+FROAKIE_MSG = ChatMessage(
+    sender="Froakie",
+    text="Hello I'm Froakie",
+    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+)
 
-CLIENT1_USERNAME = CHARIZARD_MSG["sender"]
+CLIENT1_USERNAME = CHARIZARD_MSG.sender
 CLIENT1_MSG = CHARIZARD_MSG
 
-CLIENT2_USERNAME = DITTO_MSG["sender"]
+CLIENT2_USERNAME = DITTO_MSG.sender
 CLIENT2_MSG = DITTO_MSG
 
-FILENAME_HISTORY_CLIENT1 = "history_CLIENT1.jsonl" 
-FILENAME_HISTORY_CLIENT2 = "history_CLIENT2.jsonl" 
+FILENAME_HISTORY_CLIENT1 = f"history_CLIENT1_{CLIENT1_USERNAME}.jsonl" 
+FILENAME_HISTORY_CLIENT2 = f"history_CLIENT2_{CLIENT2_USERNAME}.jsonl" 
 
 # ----------------------------------------------------------------------
 # Helper classes
@@ -115,7 +123,7 @@ class FakeRaftNode:
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self.received_messages: list[dict[str, Any]] = []
-        self.client_connected = asyncio.Event()
+        self.raft_client_connected = asyncio.Event()
 
     async def start(self) -> int:
         self.server = await asyncio.start_server(
@@ -138,7 +146,7 @@ class FakeRaftNode:
     ) -> None:
         self.reader = reader
         self.writer = writer
-        self.client_connected.set()
+        self.raft_client_connected.set()
 
         while True:
             msg = await serialization.read_message(reader)
@@ -175,6 +183,7 @@ class FakeRaftNode:
                 "payload": payload,
             },
         )
+    
 
     async def send_committed_entry(self, payload: dict[str, Any]) -> None:
         if self.writer is None:
@@ -190,7 +199,8 @@ class FakeRaftNode:
 # ----------------------------------------------------------------------
 # Helper functions
 # ---------------------------------------------------------------------
-def _history_entry(index: int, sender: str, text: str, term: int = 1) -> dict[str, Any]:
+def history_entry(index: int, sender: str, text: str, sender_timestamp: int, term: int = 1, 
+                   ) -> dict[str, Any]:
     return {
         "index": index,
         "term": term,
@@ -199,6 +209,7 @@ def _history_entry(index: int, sender: str, text: str, term: int = 1) -> dict[st
             "payload": {
                 "sender": sender,
                 "text": text,
+                "sender_timestamp": sender_timestamp
             },
         },
     }
@@ -239,7 +250,7 @@ async def _init_server_test_env() -> tuple[FakeRaftNode, ChatServer, FakeClient]
     logger.info("starting chat server")
     await server.start_chat_server()
     logger.info("Chat server started")
-    await raft_node.client_connected.wait()
+    await raft_node.raft_client_connected.wait()
     
     assert server.server is not None
     server_port = (server.server.sockets[0].getsockname()[1])
@@ -253,7 +264,7 @@ async def _init_server_test_env() -> tuple[FakeRaftNode, ChatServer, FakeClient]
 async def init_client_test_env() -> tuple[FakeRaftNode, ChatServer, ChatClient]:
     """
     Start a fake Raft node, Raft client, chat server, and chat client, and connect them all
-    for integration tests.
+    for non-UI-related integration tests.
 
     """
     raft_node = FakeRaftNode(RAFT_IP)
@@ -266,7 +277,7 @@ async def init_client_test_env() -> tuple[FakeRaftNode, ChatServer, ChatClient]:
     await server.start_chat_server()
     logger.info("Chat server started")
     
-    await raft_node.client_connected.wait()
+    await raft_node.raft_client_connected.wait()
         
     assert server.server is not None
     server_port = (server.server.sockets[0].getsockname()[1])
@@ -328,8 +339,10 @@ async def test_cs_client_join() -> None:
     await raft_node.send_history_reply(
         {
             "entries": [
-                _history_entry(1, sender=ARCEUS_MSG["sender"], text=ARCEUS_MSG["text"]),
-                _history_entry(2, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]),
+                history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                              sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                              sender_timestamp=BULBASAUR_MSG.sender_timestamp),
             ]
         }
     )
@@ -337,9 +350,7 @@ async def test_cs_client_join() -> None:
     join_reply = await client.receive()
 
     assert join_reply["type"] == "JOIN_REPLY"
-    assert join_reply["payload"]["entries"][0]["command"]["payload"]["text"] == ARCEUS_MSG["text"]
-
-
+    assert join_reply["payload"]["history"][0]["text"] == ARCEUS_MSG.text
     
 
 @pytest.mark.asyncio
@@ -355,14 +366,19 @@ async def test_cs_raft_node_push_message() -> None:
     await _join_client(client, raft_node)
 
     # Push a committed log entry from Raft
-    await raft_node.send_committed_entry(_history_entry(
-        1, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]))
+    await raft_node.send_committed_entry(
+        history_entry(
+            1, 
+            sender=BULBASAUR_MSG.sender, 
+            text=BULBASAUR_MSG.text, 
+            sender_timestamp=BULBASAUR_MSG.sender_timestamp)
+    )
 
     server_msg = await client.receive()
 
     assert server_msg["type"] == "NEW_MESSAGE"
-    assert server_msg["payload"]["sender"] == BULBASAUR_MSG["sender"]
-    assert server_msg["payload"]["text"] == BULBASAUR_MSG["text"]
+    assert server_msg["payload"]["sender"] == BULBASAUR_MSG.sender
+    assert server_msg["payload"]["text"] == BULBASAUR_MSG.text
     
     
 @pytest.mark.asyncio
@@ -386,7 +402,8 @@ async def test_cs_client_submit_message_success() -> None:
             "type": "SEND_MESSAGE",
             "sender": CLIENT1_USERNAME,
             "payload": {
-                "text": CLIENT1_MSG["text"]
+                "text": CLIENT1_MSG.text,
+                "sender_timestamp": CLIENT1_MSG.sender_timestamp
             },
         }
     )
@@ -401,11 +418,11 @@ async def test_cs_client_submit_message_success() -> None:
     assert proposal_request["payload"]["type"] == "POST_MESSAGE"
     assert (
         proposal_request["payload"]["payload"]["text"]
-        == CLIENT1_MSG["text"]
+        == CLIENT1_MSG.text
     )
     assert (
         proposal_request["payload"]["payload"]["sender"]
-        == CLIENT1_MSG["sender"]
+        == CLIENT1_MSG.sender
     )
 
     # Raft accepts the proposal
@@ -440,7 +457,8 @@ async def test_cs_client_submit_message_fail() -> None:
             "type": "SEND_MESSAGE",
             "sender": CLIENT1_USERNAME,
             "payload": {
-                "text": CLIENT1_MSG["text"]
+                "text": CLIENT1_MSG.text,
+                "sender_timestamp": CLIENT1_MSG.sender_timestamp
             },
         }
     )
@@ -454,7 +472,7 @@ async def test_cs_client_submit_message_fail() -> None:
     assert proposal_request["type"] == "PROPOSE_REQUEST"
     assert (
         proposal_request["payload"]["payload"]["text"]
-        == CLIENT1_MSG["text"]
+        == CLIENT1_MSG.text
     )
 
     # Raft rejects proposal
@@ -474,6 +492,7 @@ async def test_cs_client_submit_message_fail() -> None:
     
 # ----------------------------------------------------------------------
 # Test cases for client.py, chat_server/server.py and chat_server/raft_client.py
+# UI not tested here
 # ---------------------------------------------------------------------
     
 @pytest.mark.asyncio
@@ -495,7 +514,7 @@ async def test_integrate_client_join() -> None:
     client = None
     try:
         await server.start_chat_server()
-        await raft_node.client_connected.wait()
+        await raft_node.raft_client_connected.wait()
         
         assert server.server is not None
         server_port = server.server.sockets[0].getsockname()[1]
@@ -516,8 +535,10 @@ async def test_integrate_client_join() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    _history_entry(1, sender=ARCEUS_MSG["sender"], text=ARCEUS_MSG["text"]),
-                    _history_entry(2, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]),
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
                 ]
             }
         )
@@ -531,13 +552,15 @@ async def test_integrate_client_join() -> None:
             history = [json.loads(line) for line in f]
             assert history == [
                 {
-                    "sender": ARCEUS_MSG["sender"],
-                    "text":ARCEUS_MSG["text"],
+                    "sender": ARCEUS_MSG.sender,
+                    "text":ARCEUS_MSG.text,
+                    "sender_timestamp": ARCEUS_MSG.sender_timestamp,
                     "log_index": 1,
                 },
                 {
-                    "sender": BULBASAUR_MSG["sender"],
-                    "text": BULBASAUR_MSG["text"],
+                    "sender": BULBASAUR_MSG.sender,
+                    "text": BULBASAUR_MSG.text,
+                    "sender_timestamp": BULBASAUR_MSG.sender_timestamp,
                     "log_index": 2,
                 },
             ]
@@ -567,13 +590,7 @@ async def test_integrate_client_submit_message_accepted() -> None:
 
     try:
         # Submit a message
-        client_message = ChatMessage(
-            sender=CLIENT1_USERNAME,
-            text=CLIENT1_MSG["text"],
-            log_index = None # Client doesn't know the final log_index             
-        )
-        
-        send_message_task = asyncio.create_task(client.send_message(client_message))
+        send_message_task = asyncio.create_task(client.send_message(CLIENT1_MSG.text))
         
 
         # Wait for proposal to reach Raft
@@ -582,9 +599,11 @@ async def test_integrate_client_submit_message_accepted() -> None:
 
         proposal = raft_node.received_messages[-1]
         
+        logging.debug(proposal)
+        
         assert proposal["type"] == "PROPOSE_REQUEST" 
         assert proposal["payload"]["payload"]["sender"] == CLIENT1_USERNAME
-        assert proposal["payload"]["payload"]["text"] == CLIENT1_MSG["text"]
+        assert proposal["payload"]["payload"]["text"] == CLIENT1_MSG.text
 
         # Simulate Raft accepting the proposal
         await raft_node.send_proposal_result(
@@ -602,8 +621,9 @@ async def test_integrate_client_submit_message_accepted() -> None:
                 "command": {
                     "type": "POST_MESSAGE",
                     "payload": {
-                        "sender": CLIENT1_MSG["sender"],
-                        "text": CLIENT1_MSG["text"]
+                        "sender": CLIENT1_MSG.sender,
+                        "text": CLIENT1_MSG.text,
+                        "sender_timestamp": CLIENT1_MSG.sender_timestamp
                     },
                 },
             }
@@ -619,9 +639,9 @@ async def test_integrate_client_submit_message_accepted() -> None:
         assert len(history) == 3
 
         assert [(m["sender"], m["text"]) for m in history] == [
-            (ARCEUS_MSG["sender"], ARCEUS_MSG["text"]),
-            (BULBASAUR_MSG["sender"], BULBASAUR_MSG["text"]),
-            (CLIENT1_MSG["sender"], CLIENT1_MSG["text"]),
+            (ARCEUS_MSG.sender, ARCEUS_MSG.text),
+            (BULBASAUR_MSG.sender, BULBASAUR_MSG.text),
+            (CLIENT1_MSG.sender, CLIENT1_MSG.text),
         ]
 
     finally:
@@ -650,15 +670,7 @@ async def test_integrate_client_submit_message_rejected() -> None:
 
         initial_count = len(raft_node.received_messages)
 
-        send_task = asyncio.create_task(
-            client.send_message(
-                ChatMessage(
-                    sender=CLIENT1_USERNAME,
-                    text=submitted_text,
-                    log_index=None,
-                )
-            )
-        )
+        send_task = asyncio.create_task(client.send_message(submitted_text))
 
         # Wait for proposal to reach Raft.
         while len(raft_node.received_messages) == initial_count:
@@ -689,9 +701,9 @@ async def test_integrate_client_submit_message_rejected() -> None:
         assert len(history) == 3
 
         assert [(m["sender"], m["text"]) for m in history] == [
-            (ARCEUS_MSG["sender"], ARCEUS_MSG["text"]),
-            (BULBASAUR_MSG["sender"], BULBASAUR_MSG["text"]),
-            (CLIENT1_MSG["sender"], CLIENT1_MSG["text"]),
+            (ARCEUS_MSG.sender, ARCEUS_MSG.text),
+            (BULBASAUR_MSG.sender, BULBASAUR_MSG.text),
+            (CLIENT1_MSG.sender, CLIENT1_MSG.text),
         ]
 
     finally:
@@ -722,8 +734,9 @@ async def test_integrate_client_server_push() -> None:
                 "command": {
                     "type": "POST_MESSAGE",
                     "payload": {
-                        "sender": DITTO_MSG["sender"],
-                        "text": DITTO_MSG["text"],
+                        "sender": DITTO_MSG.sender,
+                        "text": DITTO_MSG.text,
+                        "sender_timestamp": DITTO_MSG.sender_timestamp
                     },
                 },
             }
@@ -740,16 +753,17 @@ async def test_integrate_client_server_push() -> None:
         assert len(history) == 4
 
         assert history[-1] == {
-            "sender": DITTO_MSG["sender"],
-            "text": DITTO_MSG["text"],
+            "sender": DITTO_MSG.sender,
+            "text": DITTO_MSG.text,
+            "sender_timestamp": DITTO_MSG.sender_timestamp,
             "log_index": 4,
         }
 
         assert [(m["sender"], m["text"]) for m in history] == [
-            (ARCEUS_MSG["sender"], ARCEUS_MSG["text"]),
-            (BULBASAUR_MSG["sender"], BULBASAUR_MSG["text"]),
-            (CLIENT1_MSG["sender"], CLIENT1_MSG["text"]),
-            (DITTO_MSG["sender"], DITTO_MSG["text"]),
+            (ARCEUS_MSG.sender, ARCEUS_MSG.text),
+            (BULBASAUR_MSG.sender, BULBASAUR_MSG.text),
+            (CLIENT1_MSG.sender, CLIENT1_MSG.text),
+            (DITTO_MSG.sender, DITTO_MSG.text),
         ]
 
     finally:
@@ -830,15 +844,20 @@ async def test_integrate_client_rejoin() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    _history_entry(1, sender=ARCEUS_MSG["sender"], text=ARCEUS_MSG["text"]),
-                    _history_entry(2, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]),
-                    _history_entry(3, sender=CLIENT1_MSG["sender"], text=CLIENT1_MSG["text"]),
-                    _history_entry(4, sender=DITTO_MSG["sender"], text=DITTO_MSG["text"]),
-                    _history_entry(
-                        5, sender=EEVEE_MSG["sender"], text=EEVEE_MSG["text"], term=2
-                    ),
-                    _history_entry(
-                        6, sender=FROAKIE_MSG["sender"], text=FROAKIE_MSG["text"], term=2
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                    history_entry(3, sender=CLIENT1_MSG.sender, text=CLIENT1_MSG.text, 
+                                   sender_timestamp=CLIENT1_MSG.sender_timestamp),
+                    history_entry(4, sender=DITTO_MSG.sender, text=DITTO_MSG.text,
+                                   sender_timestamp=DITTO_MSG.sender_timestamp),
+                    history_entry(
+                        5, sender=EEVEE_MSG.sender, text=EEVEE_MSG.text,
+                        sender_timestamp=EEVEE_MSG.sender_timestamp, term=2),
+                    history_entry(
+                        6, sender=FROAKIE_MSG.sender, text=FROAKIE_MSG.text,
+                        sender_timestamp=FROAKIE_MSG.sender_timestamp, term=2
                     ),
                 ]
             }
@@ -855,12 +874,12 @@ async def test_integrate_client_rejoin() -> None:
         assert len(history) == 6
 
         assert [(m["sender"], m["text"]) for m in history] == [
-            (ARCEUS_MSG["sender"], ARCEUS_MSG["text"]),
-            (BULBASAUR_MSG["sender"], BULBASAUR_MSG["text"]),
-            (CLIENT1_MSG["sender"], CLIENT1_MSG["text"]),
-            (DITTO_MSG["sender"], DITTO_MSG["text"]),
-            (EEVEE_MSG["sender"], EEVEE_MSG["text"]),
-            (FROAKIE_MSG["sender"], FROAKIE_MSG["text"]),
+            (ARCEUS_MSG.sender, ARCEUS_MSG.text),
+            (BULBASAUR_MSG.sender, BULBASAUR_MSG.text),
+            (CLIENT1_MSG.sender, CLIENT1_MSG.text),
+            (DITTO_MSG.sender, DITTO_MSG.text),
+            (EEVEE_MSG.sender, EEVEE_MSG.text),
+            (FROAKIE_MSG.sender, FROAKIE_MSG.text),
         ]
 
     finally:
@@ -897,7 +916,7 @@ async def test_integrate_two_clients() -> None:
 
     try:
         await server.start_chat_server()
-        await raft_node.client_connected.wait()
+        await raft_node.raft_client_connected.wait()
 
         assert server.server is not None
         server_port = server.server.sockets[0].getsockname()[1]
@@ -916,8 +935,10 @@ async def test_integrate_two_clients() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    _history_entry(1, sender=ARCEUS_MSG["sender"], text=ARCEUS_MSG["text"]),
-                    _history_entry(2, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]),
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
                 ]
             }
         )
@@ -937,8 +958,10 @@ async def test_integrate_two_clients() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    _history_entry(1, sender=ARCEUS_MSG["sender"], text=ARCEUS_MSG["text"]),
-                    _history_entry(2, sender=BULBASAUR_MSG["sender"], text=BULBASAUR_MSG["text"]),
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
                 ]
             }
         )
@@ -946,19 +969,9 @@ async def test_integrate_two_clients() -> None:
         await connect_task2
 
         # Client 1 submits a message
-        submitted_text = CLIENT1_MSG["text"]
-
         previous_count = len(raft_node.received_messages)
 
-        send_task = asyncio.create_task(
-            client1.send_message(
-                ChatMessage(
-                    sender=CLIENT1_USERNAME,
-                    text=submitted_text,
-                    log_index=None,
-                )
-            )
-        )
+        send_task = asyncio.create_task(client1.send_message(CLIENT1_MSG.text))
 
         while len(raft_node.received_messages) == previous_count:
             await asyncio.sleep(0.01)
@@ -980,7 +993,8 @@ async def test_integrate_two_clients() -> None:
                     "type": "POST_MESSAGE",
                     "payload": {
                         "sender": CLIENT1_USERNAME,
-                        "text": submitted_text,
+                        "text": CLIENT1_MSG.text,
+                        "sender_timestamp": CLIENT1_MSG.sender_timestamp
                     },
                 },
             }
@@ -998,9 +1012,9 @@ async def test_integrate_two_clients() -> None:
             history2 = [json.loads(line) for line in file]
 
         expected = [
-                    (ARCEUS_MSG["sender"], ARCEUS_MSG["text"]),
-                    (BULBASAUR_MSG["sender"], BULBASAUR_MSG["text"]),
-                    (CLIENT1_MSG["sender"], CLIENT1_MSG["text"]),
+                    (ARCEUS_MSG.sender, ARCEUS_MSG.text),
+                    (BULBASAUR_MSG.sender, BULBASAUR_MSG.text),
+                    (CLIENT1_MSG.sender, CLIENT1_MSG.text),
                 ]
     
         

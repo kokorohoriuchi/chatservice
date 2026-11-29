@@ -7,22 +7,62 @@ import subprocess
 import sys
 from pathlib import Path
 
-import tests.test_chat as tc
+from chat_server.raft_client import RaftClient
+from chat_server.server import ChatServer
+from metrics import MetricsCollector
 from raft.networking.chat_api import ChatRaftMessageType
+from tests.test_chat import (
+    ARCEUS_MSG,
+    BULBASAUR_MSG,
+    CLIENT1_IP,
+    CLIENT1_USERNAME,
+    CLIENT2_IP,
+    CLIENT2_USERNAME,
+    FILENAME_HISTORY_CLIENT1,
+    FILENAME_HISTORY_CLIENT2,
+    RAFT_IP,
+    SERVER_IP,
+    FakeRaftNode,
+    history_entry,
+)
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG)
 logger.setLevel(logging.DEBUG)
 
+metrics_collector = MetricsCollector("blablablalb")
+DUMMY_TS1 = metrics_collector.create_e2e_timestamp()
+DUMMY_TS2 = metrics_collector.create_e2e_timestamp()
+
+async def _init_ui_client_test_env() -> tuple[FakeRaftNode, ChatServer, int]:
+    """
+        Start a fake Raft node, Raft client, chat server, and chat client, and connect them all
+        for UI integration tests.
+    
+    """
+    raft_node = FakeRaftNode(RAFT_IP)
+    raft_port = await raft_node.start()
+
+    raft_client = RaftClient(RAFT_IP, raft_port)
+
+    server = ChatServer(SERVER_IP, 0, raft_client)
+    await server.start_chat_server()
+
+    assert server.server is not None
+
+    server_port = server.server.sockets[0].getsockname()[1]
+
+    return raft_node, server, server_port 
+
 
 async def test_ui_send_message() -> None:
     
     # Clear history files
-    Path("client", tc.FILENAME_HISTORY_CLIENT1).unlink(missing_ok=True)
-    Path("client", tc.FILENAME_HISTORY_CLIENT2).unlink(missing_ok=True)
+    Path("client", FILENAME_HISTORY_CLIENT1).unlink(missing_ok=True)
+    Path("client", FILENAME_HISTORY_CLIENT2).unlink(missing_ok=True)
     
     # Initialise fake raft node and implemented server
-    raft_node, server, server_port = await tc._init_ui_client_test_env()
+    raft_node, server, server_port = await _init_ui_client_test_env()
    
     try:
         
@@ -33,10 +73,10 @@ async def test_ui_send_message() -> None:
         # Start first client UI
         client1 = subprocess.Popen(
             [
-                sys.executable, "-m", "client", "--host", tc.SERVER_IP, "--port", str(server_port),
-                "--username", tc.CLIENT1_USERNAME, 
-                "--filename", tc.FILENAME_HISTORY_CLIENT1,
-                "--ui-host", tc.CLIENT1_IP, "--ui-port", "8081"
+                sys.executable, "-m", "client", "--host", SERVER_IP, "--port", str(server_port),
+                "--username", CLIENT1_USERNAME, 
+                "--filename", FILENAME_HISTORY_CLIENT1,
+                "--ui-host", CLIENT1_IP, "--ui-port", "8081"
             ],
             
         )
@@ -50,8 +90,10 @@ async def test_ui_send_message() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    tc._history_entry(1, tc.ARCEUS_MSG["sender"], tc.ARCEUS_MSG["text"]),
-                    tc._history_entry(2, tc.BULBASAUR_MSG["sender"], tc.BULBASAUR_MSG["text"]),
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=DUMMY_TS1),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=DUMMY_TS2),
                 ]
             }
         )
@@ -60,10 +102,10 @@ async def test_ui_send_message() -> None:
         # Start second client UI
         client2 = subprocess.Popen(
             [
-                sys.executable, "-m", "client", "--host", tc.SERVER_IP, "--port", str(server_port),
-                "--username", tc.CLIENT2_USERNAME, 
-                "--filename", tc.FILENAME_HISTORY_CLIENT2,
-                "--ui-host", tc.CLIENT2_IP, "--ui-port", "8082"
+                sys.executable, "-m", "client", "--host", SERVER_IP, "--port", str(server_port),
+                "--username", CLIENT2_USERNAME, 
+                "--filename", FILENAME_HISTORY_CLIENT2,
+                "--ui-host", CLIENT2_IP, "--ui-port", "8082"
             ],
         )
     
@@ -76,8 +118,10 @@ async def test_ui_send_message() -> None:
         await raft_node.send_history_reply(
             {
                 "entries": [
-                    tc._history_entry(1, tc.ARCEUS_MSG["sender"], tc.ARCEUS_MSG["text"]),
-                    tc._history_entry(2, tc.BULBASAUR_MSG["sender"], tc.BULBASAUR_MSG["text"]),
+                    history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
+                                    sender_timestamp=DUMMY_TS1),
+                    history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
+                                    sender_timestamp=DUMMY_TS2),
                 ]
             }
         )
@@ -109,6 +153,7 @@ async def test_ui_send_message() -> None:
                         "payload": {
                             "sender": proposal["payload"]["payload"]["sender"],
                             "text": proposal["payload"]["payload"]["text"],
+                            "sender_timestamp": proposal["payload"]["payload"]["sender_timestamp"]
                         },
                     },
                 }

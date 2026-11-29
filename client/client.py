@@ -21,6 +21,7 @@ from chat_server.message import (
     ServerMessageType,
 )
 from client.history import HistoryWriter
+from metrics import MetricsCollector, MetricType
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class ChatClient:
         self.port = port
         self.username = username
         self.history_writer = HistoryWriter(history_filename)
+        self.metrics = MetricsCollector(f"metrics_client_{self.username}.jsonl")
         self.request_timeout = request_timeout
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
@@ -58,6 +60,7 @@ class ChatClient:
         Called by client/__main__.py.
         """
         logger.debug("Connecting to server %s:%s", self.host, self.port)
+        meas_id = self.metrics.start_measure(MetricType.JOIN_LATENCY)
         
         # Starting connection to server
         try:
@@ -107,6 +110,7 @@ class ChatClient:
         
         # Merge recent and local chat histories
         self._build_history(history)
+        self.metrics.stop_and_record(meas_id)
         logger.info("Built chat history")
         
                 
@@ -119,9 +123,15 @@ class ChatClient:
             raise RuntimeError("Client is not connected to server")
     
         logger.debug("Sending SEND_MESSAGE to server %s:%s", self.host, self.port)
+        meas_id = self.metrics.start_measure(MetricType.SUBMIT_RTT)
         
-        chat_message = ChatMessage(sender=self.username, text=text, log_index=None)
-
+        chat_message = ChatMessage(
+            sender=self.username,
+            text=text,
+            sender_timestamp=self.metrics.create_e2e_timestamp(),
+            log_index=None, # None used by client because raft leader issues the log_index
+        )
+        
         client_message = ClientMessage(
             type=ClientMessageType.SEND_MESSAGE,
             sender=self.username,
@@ -135,7 +145,9 @@ class ChatClient:
                 self.writer, 
                 csmessage.encode_client_message(client_message)
             )
+            
         except Exception as exc:
+            self.metrics.stop_and_record(meas_id, remarks="Sending to server failed")
             logger.warning(
                 "error sending %s to a server %r: %s", 
                 ClientMessageType.SEND_MESSAGE.value, self.host, exc
@@ -147,12 +159,16 @@ class ChatClient:
                 self.pending_send_message_reply,
                 timeout=self.request_timeout,
             )
+            
         except TimeoutError:
+            self.metrics.stop_and_record(meas_id, remarks="Timed out")
             logger.warning("Timed out waiting for server's SEND_MESSAGE_REPLY")
             ui.notify("Message timed out", color="warning")
             self.pending_send_message_reply = None
             return
-            
+        
+        self.metrics.stop_and_record(meas_id, remarks=text)
+        
         is_accepted = reply.payload["accepted"]
         if not is_accepted:
             ui.notify("Message rejected", color="negative")
@@ -190,9 +206,10 @@ class ChatClient:
                 logger.debug("handling %s message from server", decoded_message.type.value)
                         
                 if decoded_message.type is ServerMessageType.NEW_MESSAGE:
-                    self.history_writer.append(
-                        csmessage.chat_message_from_dict(decoded_message.payload) 
-                    )
+                    chat_message = csmessage.chat_message_from_dict(decoded_message.payload)
+                    self.metrics.record_e2e_latency(
+                        chat_message.sender_timestamp, csmessage.chat_message_to_dict(chat_message))
+                    self.history_writer.append(chat_message)
                     self.history_scroll_view.refresh() # Possible source of strange behaviour       
                     
                 if decoded_message.type is ServerMessageType.SEND_MESSAGE_REPLY:
@@ -251,20 +268,11 @@ class ChatClient:
         merge it into the client's local history. If the local history
         cannot be merged, replace it with the server snapshot.
         """
-        history: list[ChatMessage] = []
-
-        log_entries = message.payload.get("entries", [])
-
-        for log_entry in log_entries:
-            command_payload = log_entry["command"]["payload"]
-            history.append(
-                ChatMessage(
-                    sender=command_payload["sender"],
-                    text=command_payload["text"],
-                    log_index=log_entry["index"],
-                )
-            )
-
+        history = [
+            csmessage.chat_message_from_dict(chat_message_dict) 
+                   for chat_message_dict in message.payload["history"]
+        ]
+        
         try:
             self.history_writer.merge_history(history)
             logger.info("Merged %d fetched messages into local history", len(history))
