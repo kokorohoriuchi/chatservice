@@ -7,8 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from chat_server.raft_client import RaftClient
-from chat_server.server import ChatServer
+from config import load_config
 from metrics import MetricsCollector
 from raft.networking.chat_api import ChatRaftMessageType
 from tests.test_chat import (
@@ -20,11 +19,13 @@ from tests.test_chat import (
     CLIENT2_USERNAME,
     FILENAME_HISTORY_CLIENT1,
     FILENAME_HISTORY_CLIENT2,
-    RAFT_IP,
-    SERVER_IP,
     FakeRaftNode,
     history_entry,
 )
+
+FILENAME_CONFIG = "config.example.json"
+NODE_ID = "node1"
+SERVER_ID = "chat1"
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG)
@@ -34,37 +35,30 @@ metrics_collector = MetricsCollector("blablablalb")
 DUMMY_TS1 = metrics_collector.create_e2e_timestamp()
 DUMMY_TS2 = metrics_collector.create_e2e_timestamp()
 
-async def _init_ui_client_test_env() -> tuple[FakeRaftNode, ChatServer, int]:
-    """
-        Start a fake Raft node, Raft client, chat server, and chat client, and connect them all
-        for UI integration tests.
-    
-    """
-    raft_node = FakeRaftNode(RAFT_IP)
-    raft_port = await raft_node.start()
-
-    raft_client = RaftClient(RAFT_IP, raft_port)
-
-    server = ChatServer(SERVER_IP, 0, raft_client)
-    await server.start_chat_server()
-
-    assert server.server is not None
-
-    server_port = server.server.sockets[0].getsockname()[1]
-
-    return raft_node, server, server_port 
-
-
 async def test_ui_send_message() -> None:
     
     # Clear history files
     Path("client", FILENAME_HISTORY_CLIENT1).unlink(missing_ok=True)
     Path("client", FILENAME_HISTORY_CLIENT2).unlink(missing_ok=True)
     
-    # Initialise fake raft node and implemented server
-    raft_node, server, server_port = await _init_ui_client_test_env()
+    # Load configs from config file
+    configs = load_config(FILENAME_CONFIG)
+    server_config = configs.chat_server(SERVER_ID)
+    raft_config = configs.raft_node_for_chat_server(SERVER_ID)
+
+    # Initialise fake raft node
+    raft_node = FakeRaftNode(raft_config.host)
+    await raft_node.start()
    
     try:
+        # Start server
+        server = subprocess.Popen(
+            [
+                sys.executable, "-m", "chat_server", 
+                "--config", FILENAME_CONFIG,
+                "--server-id", SERVER_ID
+            ]
+        )
         
         await raft_node.raft_client_connected.wait()
         logger.debug("Fake raft node connected to server: %s", 
@@ -73,7 +67,9 @@ async def test_ui_send_message() -> None:
         # Start first client UI
         client1 = subprocess.Popen(
             [
-                sys.executable, "-m", "client", "--host", SERVER_IP, "--port", str(server_port),
+                sys.executable, "-m", "client", 
+                "--host", str(server_config.host), 
+                "--port", str(server_config.port),
                 "--username", CLIENT1_USERNAME, 
                 "--filename", FILENAME_HISTORY_CLIENT1,
                 "--ui-host", CLIENT1_IP, "--ui-port", "8081"
@@ -102,7 +98,9 @@ async def test_ui_send_message() -> None:
         # Start second client UI
         client2 = subprocess.Popen(
             [
-                sys.executable, "-m", "client", "--host", SERVER_IP, "--port", str(server_port),
+                sys.executable, "-m", "client", 
+                "--host", str(server_config.host), 
+                "--port", str(server_config.port),
                 "--username", CLIENT2_USERNAME, 
                 "--filename", FILENAME_HISTORY_CLIENT2,
                 "--ui-host", CLIENT2_IP, "--ui-port", "8082"
@@ -165,8 +163,8 @@ async def test_ui_send_message() -> None:
     finally:
         client1.terminate()
         client2.terminate()
-
-        await server.stop()
+        server.terminate()
+        
         await raft_node.stop()
 
 

@@ -127,8 +127,8 @@ class FakeRaftNode:
 
     async def start(self) -> int:
         self.server = await asyncio.start_server(
-            self._handle_connection, self.host, 0)
-        return int(self.server.sockets[0].getsockname()[1])
+            self._handle_connection, self.host, 8001)
+        return 8001
 
     async def stop(self) -> None:
         if self.writer is not None:
