@@ -27,11 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 async def start_election(node: RaftNode) -> None:
-    """Become a candidate and request votes from every peer.
-
-    Call become_candidate, then PeerClient.send_request_vote for each
-    peer, then handle_vote_response for each reply.
-    """
+    """Become a candidate and request votes from every peer."""
     await become_candidate(node)
 
     # A single-node cluster wins on its own vote
@@ -63,11 +59,7 @@ async def start_election(node: RaftNode) -> None:
 
 
 async def handle_request_vote(node: RaftNode, request: RequestVote) -> RequestVoteReply:
-    """Decide whether to grant a candidate's vote request.
-
-    Call become_follower when the request carries a higher term, and
-    reset_election_timer when the vote is granted.
-    """
+    """Decide whether to grant a candidate's vote request."""
     # If the request's term is higher, update term and become follower.
     if request.term > node.current_term:
         await become_follower(node, request.term)
@@ -97,10 +89,7 @@ async def handle_request_vote(node: RaftNode, request: RequestVote) -> RequestVo
 
 
 async def handle_vote_response(node: RaftNode, voter_id: NodeId, reply: RequestVoteReply) -> None:
-    """Record a vote reply and become leader once a majority is reached.
-
-    Call become_follower on a higher term, and become_leader on a majority.
-    """
+    """Record a vote reply and become leader once a majority is reached."""
     # If the reply's term is higher, update term and become follower.
     if reply.term > node.current_term:
         await become_follower(node, reply.term)
@@ -122,11 +111,7 @@ async def handle_vote_response(node: RaftNode, voter_id: NodeId, reply: RequestV
 
 
 async def reset_election_timer(node: RaftNode) -> None:
-    """Restart the election countdown from a fresh random timeout.
-
-    Schedule on_election_timeout as the timer callback. Called by
-    replication.handle_append_entries and by the role transitions here.
-    """
+    """Restart the election countdown from a fresh random timeout."""
     _cancel_task(node.election_timer_task)
     node.election_timer_task = None
 
@@ -149,10 +134,7 @@ async def reset_election_timer(node: RaftNode) -> None:
 
 
 async def on_election_timeout(node: RaftNode) -> None:
-    """React to an expired election timer by starting a new election.
-
-    Call start_election.
-    """
+    """React to an expired election timer by starting a new election."""
     # A leader never times out, and a stopped node never starts elections.
     if not node.running or node.role is Role.LEADER:
         return
@@ -162,11 +144,7 @@ async def on_election_timeout(node: RaftNode) -> None:
 
 
 async def become_follower(node: RaftNode, term: int) -> None:
-    """Step down to follower in the given term and stop any heartbeat task.
-
-    Call stop_heartbeat. Called by replication.py whenever a higher term
-    is observed.
-    """
+    """Step down to follower in the given term and stop any heartbeat task."""
     if term > node.current_term:
         node.current_term = term
         node.voted_for = None
@@ -181,10 +159,7 @@ async def become_follower(node: RaftNode, term: int) -> None:
 
 
 async def become_candidate(node: RaftNode) -> None:
-    """Increment the term, vote for self, and reset the election timer.
-
-    Call stop_heartbeat and reset_election_timer.
-    """
+    """Increment the term, vote for self, and reset the election timer."""
     await stop_heartbeat(node)
     node.role = Role.CANDIDATE
     node.current_term += 1
@@ -197,10 +172,7 @@ async def become_candidate(node: RaftNode) -> None:
 
 
 async def become_leader(node: RaftNode) -> None:
-    """Initialize leader bookkeeping and start sending heartbeats.
-
-    Call start_heartbeat.
-    """
+    """Initialize leader bookkeeping and start sending heartbeats.z"""
     node.role = Role.LEADER
     node.leader_id = node.node_id
     node.votes_received = set()
