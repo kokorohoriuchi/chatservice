@@ -92,7 +92,7 @@ class RaftClient:
                 payload=
                 {
                     "type": ChatRaftMessageType.PROPOSE_REQUEST.value,
-                    "payload": command
+                    "payload": {"command": command}
                 }
             )
         except Exception:
@@ -223,7 +223,7 @@ class RaftClient:
                 logger.debug("dispatching message from raft node: %s", message_type.value)
                         
                 if message_type is ChatRaftMessageType.COMMITTED_ENTRY:
-                    entry = serialization.entry_from_dict(payload)
+                    entry = serialization.entry_from_dict(payload["entry"])
                     if self.committed_entry_handler is not None:
                         await self.committed_entry_handler(entry)
                     

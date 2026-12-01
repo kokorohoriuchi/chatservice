@@ -188,7 +188,7 @@ class FakeRaftNode:
             self.writer,
             {
                 "type": ChatRaftMessageType.COMMITTED_ENTRY.value,
-                "payload": payload,
+                "payload": {"entry": payload},
             },
         )
         
@@ -411,13 +411,13 @@ async def test_cs_client_submit_message_success() -> None:
     proposal_request = raft_node.received_messages[-1]
     
     assert proposal_request["type"] == "PROPOSE_REQUEST"
-    assert proposal_request["payload"]["type"] == "POST_MESSAGE"
+    assert proposal_request["payload"]["command"]["type"] == "POST_MESSAGE"
     assert (
-        proposal_request["payload"]["payload"]["text"]
+        proposal_request["payload"]["command"]["payload"]["text"]
         == CLIENT1_MSG.text
     )
     assert (
-        proposal_request["payload"]["payload"]["sender"]
+        proposal_request["payload"]["command"]["payload"]["sender"]
         == CLIENT1_MSG.sender
     )
 
@@ -467,7 +467,7 @@ async def test_cs_client_submit_message_fail() -> None:
 
     assert proposal_request["type"] == "PROPOSE_REQUEST"
     assert (
-        proposal_request["payload"]["payload"]["text"]
+        proposal_request["payload"]["command"]["payload"]["text"]
         == CLIENT1_MSG.text
     )
 
@@ -598,8 +598,8 @@ async def test_integrate_client_submit_message_accepted() -> None:
         logging.debug(proposal)
         
         assert proposal["type"] == "PROPOSE_REQUEST" 
-        assert proposal["payload"]["payload"]["sender"] == CLIENT1_USERNAME
-        assert proposal["payload"]["payload"]["text"] == CLIENT1_MSG.text
+        assert proposal["payload"]["command"]["payload"]["sender"] == CLIENT1_USERNAME
+        assert proposal["payload"]["command"]["payload"]["text"] == CLIENT1_MSG.text
 
         # Simulate Raft accepting the proposal
         await raft_node.send_proposal_result(
@@ -675,8 +675,8 @@ async def test_integrate_client_submit_message_rejected() -> None:
         proposal = raft_node.received_messages[-1]
 
         assert proposal["type"] == "PROPOSE_REQUEST"
-        assert proposal["payload"]["payload"]["sender"] == CLIENT1_USERNAME
-        assert proposal["payload"]["payload"]["text"] == submitted_text
+        assert proposal["payload"]["command"]["payload"]["sender"] == CLIENT1_USERNAME
+        assert proposal["payload"]["command"]["payload"]["text"] == submitted_text
 
         # Simulate Raft rejecting the proposal.
         await raft_node.send_proposal_result(

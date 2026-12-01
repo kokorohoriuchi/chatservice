@@ -55,7 +55,7 @@ async def start_election(node: RaftNode) -> None:
 
     # Ask every peer at once and handle each reply as it arrives, so a majority
     # makes this node leader without waiting on slow or unreachable peers.
-    await asyncio.gather(*(request_vote_from(peer_id) for peer_id in node.peers)) # Request votes from all peers concurrently
+    await asyncio.gather(*(request_vote_from(peer_id) for peer_id in node.peers))
 
 
 async def handle_request_vote(node: RaftNode, request: RequestVote) -> RequestVoteReply:

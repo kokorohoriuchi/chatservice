@@ -158,6 +158,7 @@ async def test_cli_send_message() -> None:
             await raft_node.send_proposal_result(accepted=True, error=None)
 
             # Commit the proposal
+            command_payload = proposal["payload"]["command"]["payload"]
             await raft_node.send_committed_entry(
                 {
                     "index": next_log_index,
@@ -165,9 +166,9 @@ async def test_cli_send_message() -> None:
                     "command": {
                         "type": "POST_MESSAGE",
                         "payload": {
-                            "sender": proposal["payload"]["payload"]["sender"],
-                            "text": proposal["payload"]["payload"]["text"],
-                            "sender_timestamp": proposal["payload"]["payload"]["sender_timestamp"]
+                            "sender": command_payload["sender"],
+                            "text": command_payload["text"],
+                            "sender_timestamp": command_payload["sender_timestamp"],
                         },
                     },
                 }
