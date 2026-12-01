@@ -39,8 +39,9 @@ flowchart TB
 
 Three connection types exist.
 
-1. **Chat client to chat server.** A plain request and response protocol. The
-   client sends SEND_MESSAGE. The server sends MESSAGE or ERROR.
+1. **Chat client to chat server.** A WebSocket carrying a plain request and
+   response protocol. The client sends SEND_MESSAGE. The server sends NEW_MESSAGE
+   or ERROR.
 2. **Chat server to its local Raft node.** The chat API. The chat server sends
    PROPOSE_REQUEST and receives PROPOSAL_RESULT as the reply. The Raft node pushes
    COMMITTED_ENTRY without being asked.
@@ -57,8 +58,8 @@ The path a chat message takes from one client to every other client.
 
 1. A client sends SEND_MESSAGE to its chat server.
 2. `ChatServer.handle_client_message` converts it with `message.to_command` and
-   calls `ChatServer.propose_message`.
-3. `ChatServer.propose_message` calls `RaftClient.propose`, which sends a
+   calls `ChatServer.handle_propose_message`.
+3. `ChatServer.handle_propose_message` calls `RaftClient.propose`, which sends a
    PROPOSE_REQUEST over the chat API.
 4. `ChatApiServer` receives the PROPOSE_REQUEST and calls `RaftNode.propose`.
 5. `RaftNode.propose` checks its role.
@@ -75,8 +76,8 @@ The path a chat message takes from one client to every other client.
    calls `ChatApiServer.notify_committed_entry` for each one.
 9. `ChatApiServer` pushes a COMMITTED_ENTRY to its chat server.
 10. `ChatServer.handle_committed_entry` converts the entry with
-    `message.message_from_entry` and then calls `ChatServer.broadcast_message`.
-11. Every connected chat client receives a MESSAGE.
+    `message.from_command` and then calls `ChatServer.broadcast_message`.
+11. Every connected chat client receives a NEW_MESSAGE.
 
 Note that step 5 returning `accepted=True` means the entry was appended to the
 leader's log, not that it is committed. The chat server broadcasts only in step
@@ -111,11 +112,11 @@ sequenceDiagram
     RC->>S1: resolve future
     N1->>N1: commit_index advances
     N1->>S1: COMMITTED_ENTRY
-    S1->>C1: MESSAGE
+    S1->>C1: NEW_MESSAGE
     N1->>N2: APPEND_ENTRIES (leader_commit)
     N2->>N2: commit_index advances
     N2->>S2: COMMITTED_ENTRY
-    S2->>C2: MESSAGE
+    S2->>C2: NEW_MESSAGE
 ```
 
 ## When the proposal reaches a follower
@@ -143,7 +144,7 @@ sequenceDiagram
     RC->>S1: resolve future
     N1->>N2: APPEND_ENTRIES (leader_commit)
     N2->>S1: COMMITTED_ENTRY
-    S1->>C1: MESSAGE
+    S1->>C1: NEW_MESSAGE
 ```
 
 ## Known limitations

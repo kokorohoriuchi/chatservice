@@ -1,8 +1,8 @@
 """Interactive chat client.
 
-Connects to a chat server, sends messages, and prints whatever the server
-broadcasts. The client keeps its own view of the conversation, since the server
-holds no history.
+Connects to a chat server over a WebSocket, sends messages, and prints whatever
+the server broadcasts. The client keeps its own view of the conversation, since
+the server holds no history.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from nicegui import ui
+from websockets.asyncio.client import ClientConnection, connect
 
 import chat_server.message as csmessage
 from chat_server.message import (
@@ -45,15 +45,11 @@ class ChatClient:
         self.history_writer = HistoryWriter(history_filename)
         self.metrics = MetricsCollector(f"metrics_client_{self.username}.jsonl")
         self.request_timeout = request_timeout
-        self.reader: asyncio.StreamReader | None = None
-        self.writer: asyncio.StreamWriter | None = None
+        self.connection: ClientConnection | None = None
         self.listen_task: asyncio.Task[None] | None = None
         self.pending_send_message_reply: asyncio.Future[ServerMessage] | None = None
         self.pending_join_reply: asyncio.Future[ServerMessage] | None = None
-        
-        self.avatar_url = f'https://robohash.org/{self.username}?set=set4'
-        ui.page("/")(self.run)
-        
+
     async def connect(self) -> None:
         """Open the connection and send a JOIN for this client's username.
 
@@ -64,7 +60,7 @@ class ChatClient:
         
         # Starting connection to server
         try:
-            self.reader, self.writer = await asyncio.open_connection(self.host, self.port)
+            self.connection = await connect(f"ws://{self.host}:{self.port}")
         except Exception as exc:
             logger.warning("Failed to connect to server at %s:%d: %r", self.host, self.port, exc)
             raise
@@ -84,14 +80,14 @@ class ChatClient:
         logger.debug("Sending JOIN to server %s:%s", self.host, self.port)
         
         try:
-            await csmessage.write_message(
-                self.writer, 
+            await csmessage.send_message(
+                self.connection,
                 csmessage.encode_client_message(join_message)
             )
         except Exception as exc:
             logger.warning(
-                "error sending %s to a server %r: %s", 
-                ClientMessageType.SEND_MESSAGE.value, self.host, exc
+                "error sending %s to a server %r: %s",
+                ClientMessageType.JOIN.value, self.host, exc
             )
             raise exc
             
@@ -119,9 +115,9 @@ class ChatClient:
 
         """
 
-        if self.writer is None:
+        if self.connection is None:
             raise RuntimeError("Client is not connected to server")
-    
+
         logger.debug("Sending SEND_MESSAGE to server %s:%s", self.host, self.port)
         meas_id = self.metrics.start_measure(MetricType.SUBMIT_RTT)
         
@@ -141,11 +137,11 @@ class ChatClient:
         self.pending_send_message_reply = asyncio.get_running_loop().create_future()
         
         try:
-            await csmessage.write_message(
-                self.writer, 
+            await csmessage.send_message(
+                self.connection,
                 csmessage.encode_client_message(client_message)
             )
-            
+
         except Exception as exc:
             self.metrics.stop_and_record(meas_id, remarks="Sending to server failed")
             logger.warning(
@@ -163,7 +159,7 @@ class ChatClient:
         except TimeoutError:
             self.metrics.stop_and_record(meas_id, remarks="Timed out")
             logger.warning("Timed out waiting for server's SEND_MESSAGE_REPLY")
-            ui.notify("Message timed out", color="warning")
+            print("Message timed out")
             self.pending_send_message_reply = None
             return
         
@@ -171,24 +167,24 @@ class ChatClient:
         
         is_accepted = reply.payload["accepted"]
         if not is_accepted:
-            ui.notify("Message rejected", color="negative")
+            print("Message rejected")
             
 
     async def listen(self) -> None:
         """Read server messages and print them until the connection closes.
 
-        Use serialization.read_message, then
-        message.decode_server_message and _print_server_message.
+        Use csmessage.receive_message, then
+        csmessage.decode_server_message and _print_server_message.
         """
         
-        if self.reader is None:
+        if self.connection is None:
             raise RuntimeError("Client is not connected to server")
-        
+
         logger.info("Listening to server %s:%s", self.host, self.port)
-        
+
         try:
             while True:
-                message = await csmessage.read_message(self.reader)
+                message = await csmessage.receive_message(self.connection)
                 
                 if message is None:
                     logger.warning("received no server message %r", message)
@@ -210,7 +206,7 @@ class ChatClient:
                     self.metrics.record_e2e_latency(
                         chat_message.sender_timestamp, csmessage.chat_message_to_dict(chat_message))
                     self.history_writer.append(chat_message)
-                    self.history_scroll_view.refresh() # Possible source of strange behaviour       
+                    self._print_server_message(chat_message)
                     
                 if decoded_message.type is ServerMessageType.SEND_MESSAGE_REPLY:
                     if (
@@ -254,12 +250,10 @@ class ChatClient:
                     logger.info("Listener task to server %s:%d cancelled", self.host, self.port)
             self.listen_task = None
 
-        if self.writer is not None:
-            self.writer.close()
-            await self.writer.wait_closed()
+        if self.connection is not None:
+            await self.connection.close()
             logger.info("Connection to server %s:%d closed", self.host, self.port)
-            self.writer = None
-            self.reader = None
+            self.connection = None
             
     def _build_history(self, message: ServerMessage) -> None:
         """Build the local chat history from a JOIN_REPLY.
@@ -294,51 +288,6 @@ class ChatClient:
                 )
                
         
-    def _print_server_message(self, message: ServerMessage) -> None:
-        """Render one server message to standard output.
-        
-        """
-        print(csmessage.encode_server_message(message))
-
-
-    @ui.refreshable
-    def history_scroll_view(self) -> None:
-        local_history = self.history_writer.all_messages()
-                
-        if local_history:
-            for chat_message in local_history:
-                avatar_url = f"https://robohash.org/{chat_message.sender}?set=set4"
-                ui.chat_message(
-                    text=chat_message.text,
-                    name=chat_message.sender,
-                    stamp=None, 
-                    avatar=avatar_url, 
-                    sent=(self.username == chat_message.sender))
-        else:
-            ui.label('No messages yet').classes('mx-auto my-36')
-        ui.run_javascript('window.scrollTo(0, document.body.scrollHeight)')
-    
-    async def run(self) -> None:
-        async def send() -> None:
-            text_stripped = user_input.value.strip()
-            if not text_stripped: # User sends "" or blank spaces
-                return
-            ui.notify("Message submitted", color="positive")
-            await self.send_message(text_stripped)
-            user_input.value = ""
-        
-        ui.add_css(r'a:link, a:visited {color: inherit !important;'
-                   r'text-decoration: none; font-weight: 500}')
-        with ui.footer().classes('bg-white'), ui.column().classes('w-full max-w-3xl mx-auto my-6'):
-            with ui.row().classes('w-full no-wrap items-center'):
-                with ui.avatar():
-                    ui.image(self.avatar_url)
-                user_input = ui.input(placeholder='message')
-                user_input.on('keydown.enter', send) \
-                    .props('rounded outlined input-class=mx-3').classes('flex-grow')
-            ui.markdown('simple chat app built with [NiceGUI](https://nicegui.io)') \
-                .classes('text-xs self-end mr-8 m-[-1em] text-primary')
-    
-        await ui.context.client.connected() 
-        with ui.column().classes('w-full max-w-2xl mx-auto items-stretch'):
-            self.history_scroll_view() # type: ignore[call-arg]
+    def _print_server_message(self, message: ChatMessage) -> None:
+        """Render one chat message to standard output."""
+        print(f"[{message.sender}] {message.text}")

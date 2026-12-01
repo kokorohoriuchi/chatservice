@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from websockets.asyncio.client import ClientConnection, connect
 
 import chat_server.message as csmessage
 from chat_server.message import ChatMessage
@@ -28,8 +29,6 @@ metrics_collector = MetricsCollector("blabla")
 # ---------------------------------------------------------------------
 RAFT_IP = "127.0.0.1"
 SERVER_IP = "127.0.0.2"
-CLIENT1_IP ="127.0.0.3"
-CLIENT2_IP ="127.0.0.4"
 
 # ----------------------------------------------------------------------
 # Test data constants
@@ -87,28 +86,24 @@ class FakeClient:
         self.host = host
         self.port = port
         self.client_id = client_id
-        self.reader: asyncio.StreamReader | None = None
-        self.writer: asyncio.StreamWriter | None = None
+        self.connection: ClientConnection | None = None
 
     async def connect(self) -> None:
-        self.reader, self.writer = await asyncio.open_connection(
-            self.host, self.port
-        )
+        self.connection = await connect(f"ws://{self.host}:{self.port}")
 
     async def close(self) -> None:
-        if self.writer is not None:
-            self.writer.close()
-            await self.writer.wait_closed()
+        if self.connection is not None:
+            await self.connection.close()
 
     async def send(self, payload: dict[str, Any]) -> None:
-        if self.writer is not None:
-            await csmessage.write_message(self.writer,payload)
+        if self.connection is not None:
+            await csmessage.send_message(self.connection, payload)
 
     async def receive(self) -> dict[str, Any]:
-        if self.reader is None:
+        if self.connection is None:
             raise RuntimeError("Client is not connected")
 
-        message = await csmessage.read_message(self.reader)
+        message = await csmessage.receive_message(self.connection)
 
         if message is None:
             raise RuntimeError("Connection closed")
@@ -125,10 +120,11 @@ class FakeRaftNode:
         self.received_messages: list[dict[str, Any]] = []
         self.raft_client_connected = asyncio.Event()
 
-    async def start(self) -> int:
+    async def start(self, port: int = 0) -> int:
         self.server = await asyncio.start_server(
-            self._handle_connection, self.host, 8001)
-        return 8001
+            self._handle_connection, self.host, port)
+        assert self.server.sockets is not None
+        return int(self.server.sockets[0].getsockname()[1])
 
     async def stop(self) -> None:
         if self.writer is not None:

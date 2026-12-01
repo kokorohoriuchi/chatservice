@@ -74,7 +74,7 @@ class RaftClient:
         always answer the client.
 
         Write the request, then await self.pending_proposal, which _listen
-        resolves. Called by ChatServer.propose_message.
+        resolves. Called by ChatServer.handle_propose_message.
         """
         logger.debug("Sending PROPOSE_REQUEST to raft node %s:%s", 
                      self.host, self.port)

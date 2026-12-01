@@ -1,7 +1,14 @@
-"""Tests for chat_server/ and client/. Allows interaction with the UI"""
+"""Manual harness for the CLI chat client.
+
+Starts a fake Raft node, a real chat server, and two real CLI clients as
+subprocesses, then drives a message through the whole path. Run it directly:
+
+    uv run python -m tests.chat_manual
+"""
 
 
 import asyncio
+import json
 import logging
 import subprocess
 import sys
@@ -13,9 +20,7 @@ from raft.networking.chat_api import ChatRaftMessageType
 from tests.test_chat import (
     ARCEUS_MSG,
     BULBASAUR_MSG,
-    CLIENT1_IP,
     CLIENT1_USERNAME,
-    CLIENT2_IP,
     CLIENT2_USERNAME,
     FILENAME_HISTORY_CLIENT1,
     FILENAME_HISTORY_CLIENT2,
@@ -24,7 +29,6 @@ from tests.test_chat import (
 )
 
 FILENAME_CONFIG = "config.example.json"
-NODE_ID = "node1"
 SERVER_ID = "chat1"
 
 logger = logging.getLogger(__name__)
@@ -35,7 +39,7 @@ metrics_collector = MetricsCollector("blablablalb")
 DUMMY_TS1 = metrics_collector.create_e2e_timestamp()
 DUMMY_TS2 = metrics_collector.create_e2e_timestamp()
 
-async def test_ui_send_message() -> None:
+async def test_cli_send_message() -> None:
     
     # Clear history files
     Path("client", FILENAME_HISTORY_CLIENT1).unlink(missing_ok=True)
@@ -46,10 +50,14 @@ async def test_ui_send_message() -> None:
     server_config = configs.chat_server(SERVER_ID)
     raft_config = configs.raft_node_for_chat_server(SERVER_ID)
 
-    # Initialise fake raft node
+    # Initialise fake raft node on the port the chat server expects
     raft_node = FakeRaftNode(raft_config.host)
-    await raft_node.start()
-   
+    await raft_node.start(raft_config.chat_api_port)
+
+    client1 = None
+    client2 = None
+    server = None
+
     try:
         # Start server
         server = subprocess.Popen(
@@ -64,7 +72,7 @@ async def test_ui_send_message() -> None:
         logger.debug("Fake raft node connected to server: %s", 
             raft_node.raft_client_connected.is_set())
                                
-        # Start first client UI
+        # Start first CLI client, feeding it stdin
         client1 = subprocess.Popen(
             [
                 sys.executable, "-m", "client", 
@@ -72,9 +80,9 @@ async def test_ui_send_message() -> None:
                 "--port", str(server_config.port),
                 "--username", CLIENT1_USERNAME, 
                 "--filename", FILENAME_HISTORY_CLIENT1,
-                "--ui-host", CLIENT1_IP, "--ui-port", "8081"
             ],
-            
+            stdin=subprocess.PIPE,
+            text=True,
         )
         
         # Fake raft node waits until the server asks for history 
@@ -95,7 +103,7 @@ async def test_ui_send_message() -> None:
         )
         
         
-        # Start second client UI
+        # Start second CLI client, feeding it stdin
         client2 = subprocess.Popen(
             [
                 sys.executable, "-m", "client", 
@@ -103,8 +111,9 @@ async def test_ui_send_message() -> None:
                 "--port", str(server_config.port),
                 "--username", CLIENT2_USERNAME, 
                 "--filename", FILENAME_HISTORY_CLIENT2,
-                "--ui-host", CLIENT2_IP, "--ui-port", "8082"
             ],
+            stdin=subprocess.PIPE,
+            text=True,
         )
     
         # Fake raft node waits until the server asks for history 
@@ -124,11 +133,18 @@ async def test_ui_send_message() -> None:
             }
         )
         
-        # Fake raft node continuously processes messages from clients
+        # Give both clients a moment to enter their input loop
+        await asyncio.sleep(0.5)
+
+        # Type a message into client 1's stdin
+        assert client1.stdin is not None
+        client1.stdin.write("Hello from the CLI client\n")
+        client1.stdin.flush()
+
+        # Fake raft node processes the one proposal the CLI client submitted
         next_log_index = 3
         processed_count = len(raft_node.received_messages)
         while True:
-            
             while len(raft_node.received_messages) == processed_count:
                 await asyncio.sleep(0.01)
 
@@ -158,15 +174,29 @@ async def test_ui_send_message() -> None:
             )
 
             next_log_index += 1
-            
-        
+            break
+
+        # Give both clients time to append the broadcast to their history
+        await asyncio.sleep(0.5)
+
+        # Verify both clients recorded the message typed into client 1's stdin
+        for filename in (FILENAME_HISTORY_CLIENT1, FILENAME_HISTORY_CLIENT2):
+            with (Path("client") / filename).open(encoding="utf-8") as file:
+                history = [json.loads(line) for line in file]
+
+            assert len(history) == 3, f"{filename}: expected 3 messages, got {len(history)}"
+            assert history[-1]["text"] == "Hello from the CLI client", history[-1]
+            assert history[-1]["log_index"] == 3, history[-1]
+
+        logger.info("Manual CLI harness verified: message committed and broadcast to both clients")
+
     finally:
-        client1.terminate()
-        client2.terminate()
-        server.terminate()
-        
+        for process in (client1, client2, server):
+            if process is not None:
+                process.terminate()
+
         await raft_node.stop()
 
 
 if __name__ == "__main__":
-    asyncio.run(test_ui_send_message())
+    asyncio.run(test_cli_send_message())

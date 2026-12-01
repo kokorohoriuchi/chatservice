@@ -7,45 +7,57 @@ messages.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
-
-from nicegui import app, ui
 
 from client.client import ChatClient
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
 
+
 def parse_args() -> argparse.Namespace:
-    """Parse the --host, --port, and --username command line arguments."""
+    """Parse the --host, --port, --username, and --filename command line arguments."""
     parser = argparse.ArgumentParser(description="Connect to a chat server.")
     parser.add_argument("--host", required=True, help="Chat server host.")
     parser.add_argument("--port", required=True, type=int, help="Chat server port.")
     parser.add_argument("--username", required=True, help="Name to join under.")
     parser.add_argument("--filename", required=True, help="Name of chat history jsonl file.")
-    parser.add_argument("--ui-host", default="127.0.0.3", help="NiceGUI host.")
-    parser.add_argument("--ui-port", type=int, default=8080, help="NiceGUI port.")
-    
+
     return parser.parse_args()
+
+
+async def _run(client: ChatClient) -> None:
+    """Connect, then read lines from standard input until the user quits."""
+    await client.connect()
+    print(f"Connected to {client.host}:{client.port} as {client.username}. Type a message.")
+
+    try:
+        while True:
+            try:
+                line = await asyncio.to_thread(input, "> ")
+            except EOFError:
+                break
+
+            text = line.strip()
+            if not text:
+                continue
+
+            await client.send_message(text)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        await client.close()
 
 
 def main() -> None:
     """Connect, then read from standard input until the user quits."""
-        
     args = parse_args()
     client = ChatClient(args.host, args.port, args.username, args.filename)
     logging.info("Started client %s", args.username)
-    
-    app.on_startup(client.connect)
-    app.on_shutdown(client.close)
-    
-    logging.debug("before ui.run")
-    ui.run(
-        host=args.ui_host,
-        port=args.ui_port,
-        reload=False,
-    )
+
+    asyncio.run(_run(client))
 
 
 if __name__ == "__main__":
-    main() # NiceGUI does not work with asyncio.run(main()) because it has its own asyncio.run
+    main()

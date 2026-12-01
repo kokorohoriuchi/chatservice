@@ -62,6 +62,21 @@ Each Raft node declares a peer port for talking to other Raft nodes and a chat
 API port for talking to its local chat server. Each chat server declares a client
 port and names the Raft node it is pinned to.
 
+## Running the client
+
+The client is a plain terminal program. It connects to a chat server over a
+WebSocket, prints incoming messages, and sends whatever you type.
+
+```bash
+uv run python -m client \
+  --host 127.0.0.1 --port 9001 \
+  --username alice --filename history_alice.jsonl
+```
+
+Type a message and press Enter to send it. Press Ctrl+D (or Ctrl+C) to leave.
+The client keeps its own history in a JSONL file under `client/`, so a client
+that rejoins catches up on the messages it missed.
+
 ## Work division
 
 This is a rough division of each person's main responsibility

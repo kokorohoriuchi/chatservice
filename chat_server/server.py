@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from websockets.asyncio.server import Server, ServerConnection, serve
+
 import chat_server.message as csmessage
 from chat_server.message import (
     ChatMessage,
@@ -40,8 +42,8 @@ class ChatServer:
         self.host = host
         self.port = port
         self.raft_client = raft_client
-        self.server: asyncio.Server | None = None
-        self.clients: dict[str, asyncio.StreamWriter] = {}
+        self.server: Server | None = None
+        self.clients: dict[str, ServerConnection] = {}
 
     async def start_chat_server(self) -> None:
         """Register the Raft handler, connect to Raft, and accept chat clients.
@@ -56,7 +58,7 @@ class ChatServer:
         
         await self.raft_client.connect()
         
-        self.server = await asyncio.start_server(
+        self.server = await serve(
             self._handle_client_connection, self.host, self.port
         )
         
@@ -74,10 +76,8 @@ class ChatServer:
         )
         
         # Close client connections
-        for writer in self.clients.values():
-            writer.close()
         await asyncio.gather(
-            *(writer.wait_closed() for writer in self.clients.values()),
+            *(connection.close() for connection in self.clients.values()),
             return_exceptions=True,
         )
         self.clients.clear()
@@ -92,14 +92,15 @@ class ChatServer:
         
         
     async def handle_client_message(
-        self, client_id: str, message: ClientMessage, writer: asyncio.StreamWriter
+        self, client_id: str, message: ClientMessage, connection: ServerConnection
     ) -> None:
         """Route one client message to the matching handler.
 
-        SEND_MESSAGE calls propose_message with message.to_command, and sends ERROR if rejected.
+        SEND_MESSAGE calls handle_propose_message with csmessage.to_command, and sends ERROR if
+        rejected.
         """
         if message.type is ClientMessageType.JOIN:
-            await self.handle_join(client_id, writer)
+            await self.handle_join(client_id, connection)
             await self.request_history(client_id, from_index=1, to_index=None)
                                     
         elif message.type is ClientMessageType.SEND_MESSAGE:
@@ -116,9 +117,9 @@ class ChatServer:
             )
    
     async def handle_join(
-        self, client_id: str, writer: asyncio.StreamWriter
+        self, client_id: str, connection: ServerConnection
     ) -> None:
-        self.clients[client_id] = writer
+        self.clients[client_id] = connection
         
         logger.info("Client %s connected to server", client_id)
 
@@ -228,19 +229,17 @@ class ChatServer:
         )
         
 
-    async def _handle_client_connection(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _handle_client_connection(self, connection: ServerConnection) -> None:
         """Register a chat client and serve its messages until it disconnects.
 
-        Use serialization.read_message, then handle_client_message.
+        Use csmessage.receive_message, then handle_client_message.
         """
-        peer = writer.get_extra_info("peername")
+        peer = connection.remote_address
         raw_client_id: str | None = None
         
         try:
             while True:
-                message = await csmessage.read_message(reader)
+                message = await csmessage.receive_message(connection)
                 if message is None:
                     logger.info("client %s disconnected", peer)
                     return
@@ -261,7 +260,7 @@ class ChatServer:
                 await self.handle_client_message(
                     client_id=raw_client_id,
                     message=client_message,
-                    writer=writer
+                    connection=connection,
                 )
                 
         except Exception as exc:
@@ -274,16 +273,15 @@ class ChatServer:
         finally:
             if raw_client_id is not None:
                 self.clients.pop(raw_client_id, None)
-            writer.close()
-            await writer.wait_closed()
+            await connection.close()
 
     async def _send_to_client(self, client_id: str, message: ServerMessage) -> None:
-        """Write one message to a single chat client.
+        """Send one message to a single chat client.
 
-        Use serialization.write_message.
+        Use csmessage.send_message.
         """
-        writer = self.clients[client_id]
-        await csmessage.write_message(
-            writer, 
+        connection = self.clients[client_id]
+        await csmessage.send_message(
+            connection,
             csmessage.encode_server_message(message)
         )

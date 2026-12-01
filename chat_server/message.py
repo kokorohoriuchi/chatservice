@@ -7,11 +7,13 @@ chat server.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
+
+from websockets.asyncio.connection import Connection
+from websockets.exceptions import ConnectionClosed
 
 from raft.types import Command
 
@@ -116,7 +118,7 @@ def to_command(client_message: ClientMessage) -> Command:
 def from_command(command: Command, log_index: int) -> ChatMessage:
     """Rebuild a ChatMessage from a committed Command and its log index.
 
-    Read the payload written by to_command. Called by ChatStateMachine.apply.
+    Read the payload written by to_command. Called by ChatServer.request_history.
     """
     payload = command.payload
     return ChatMessage(
@@ -161,16 +163,16 @@ def decode_server_message(data: dict[str, Any]) -> ServerMessage:
     )
 
 
-async def write_message(writer: asyncio.StreamWriter, payload: dict[str, Any]) -> None:
-    """Write one newline-delimited JSON message and drain the writer."""
-    writer.write((json.dumps(to_dict(payload)) + "\n").encode())
-    await writer.drain()
+async def send_message(connection: Connection, payload: dict[str, Any]) -> None:
+    """Send one JSON message over a WebSocket connection."""
+    await connection.send(json.dumps(to_dict(payload)))
 
 
-async def read_message(reader: asyncio.StreamReader) -> dict[str, Any] | None:
-    """Read one newline-delimited JSON message, or None on a clean end of stream."""
-    line = await reader.readline()
-    if not line:
+async def receive_message(connection: Connection) -> dict[str, Any] | None:
+    """Receive one JSON message, or None when the connection is closed."""
+    try:
+        raw = await connection.recv()
+    except ConnectionClosed:
         return None
-    decoded: dict[str, Any] = json.loads(line)
+    decoded: dict[str, Any] = json.loads(raw)
     return decoded
