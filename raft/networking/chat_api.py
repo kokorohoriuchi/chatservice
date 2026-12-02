@@ -7,7 +7,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from raft.networking import serialization
-from raft.types import Command, HistoryReply, LogEntry
+from raft.types import Command, HistoryReply, LogEntry, ProposalResult
 
 if TYPE_CHECKING:
     from raft.node import RaftNode
@@ -94,12 +94,18 @@ class ChatApiServer:
                 if not isinstance(payload, dict):
                     logger.warning("chat server %s sent a malformed payload", peer)
                     continue
-                if raw_type == ChatApiMessageType.CR_PROPOSE_REQUEST.value:
-                    await self._handle_propose_request(writer, peer, payload)
-                elif raw_type == ChatApiMessageType.CR_HISTORY_REQUEST.value:
-                    await self._handle_history_request(writer, peer, payload)
-                else:
-                    logger.warning("chat server %s sent an unsupported message", peer)
+                try:
+                    if raw_type == ChatApiMessageType.CR_PROPOSE_REQUEST.value:
+                        await self._handle_propose_request(writer, peer, payload)
+                    elif raw_type == ChatApiMessageType.CR_HISTORY_REQUEST.value:
+                        await self._handle_history_request(writer, peer, payload)
+                    else:
+                        logger.warning("chat server %s sent an unsupported message", peer)
+                        continue
+                except Exception as exc:
+                    logger.exception(
+                        "error handling a chat server message from %s: %s", peer, exc
+                    )
                     continue
         except Exception as exc:
             logger.exception("error handling chat server connection from %s: %s", peer, exc)
@@ -111,10 +117,18 @@ class ChatApiServer:
     async def _handle_propose_request(
         self, writer: asyncio.StreamWriter, peer: Any, payload: dict[str, Any]
     ) -> None:
-        """Propose a command and write the CR_PROPOSE_REPLY back."""
+        """Propose a command and write the CR_PROPOSE_REPLY back.
+
+        A malformed request or a failing proposal still gets a reply, so the chat
+        server is never left waiting for an answer that will not come.
+        """
         logger.debug("handling PROPOSE_REQUEST from chat server %s", peer)
-        command = serialization.command_from_dict(payload["command"])
-        result = await self.node.propose(command)
+        try:
+            command = serialization.command_from_dict(payload["command"])
+            result = await self.node.propose(command)
+        except Exception as exc:
+            logger.warning("failed to propose for chat server %s: %s", peer, exc)
+            result = ProposalResult(accepted=False, error=str(exc))
         await serialization.write_message(
             writer,
             {
@@ -128,8 +142,12 @@ class ChatApiServer:
     ) -> None:
         """Serve committed entries from the log and write a CR_HISTORY_REPLY back."""
         logger.debug("handling HISTORY_REQUEST from chat server %s", peer)
-        request = serialization.history_request_from_dict(payload)
-        entries = self.node.committed_entries(request.from_index, request.to_index)
+        entries: list[LogEntry] = []
+        try:
+            request = serialization.history_request_from_dict(payload)
+            entries = self.node.committed_entries(request.from_index, request.to_index)
+        except Exception as exc:
+            logger.warning("failed to serve history for chat server %s: %s", peer, exc)
         await serialization.write_message(
             writer,
             {

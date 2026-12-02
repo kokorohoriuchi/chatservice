@@ -38,7 +38,7 @@ class ChatClient:
                  port: int, 
                  username: str,
                  history_filename: str, 
-                 request_timeout: float = 0.5
+                 request_timeout: float = 6.0
         ) -> None:
         """Store the server address and the name this client sends under."""
         self.host = host

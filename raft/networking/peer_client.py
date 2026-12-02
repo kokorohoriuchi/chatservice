@@ -19,6 +19,17 @@ from raft.types import (
 
 logger = logging.getLogger(__name__)
 
+_EXPECTED_REPLY: dict[
+    serialization.PeerRpcMessageType, serialization.PeerRpcMessageType
+] = {
+    serialization.PeerRpcMessageType.RR_REQUEST_VOTE:
+        serialization.PeerRpcMessageType.RR_REQUEST_VOTE_REPLY,
+    serialization.PeerRpcMessageType.RR_APPEND_ENTRIES:
+        serialization.PeerRpcMessageType.RR_APPEND_ENTRIES_REPLY,
+    serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL:
+        serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL_REPLY,
+}
+
 
 @dataclass
 class _PeerConnection:
@@ -34,7 +45,7 @@ class PeerClient:
     Handles the sending of RPC messages to peers and receiving their replies.
     """
 
-    def __init__(self, peers: dict[NodeId, PeerAddress], request_timeout: float = 1.0) -> None:
+    def __init__(self, peers: dict[NodeId, PeerAddress], request_timeout: float = 3.0) -> None:
         self.peers = peers
         self.request_timeout = request_timeout
         self.connections: dict[NodeId, _PeerConnection] = {}
@@ -145,6 +156,10 @@ class PeerClient:
                     serialization.read_message(connection.reader),
                     timeout=self.request_timeout,
                 )
+            except asyncio.CancelledError:
+                logger.info("exchange with peer %s cancelled; dropping connection", peer_id)
+                self._drop(peer_id)
+                raise
             except TimeoutError:
                 logger.warning(
                     "timed out waiting for %s reply from peer %s after %.1fs",
@@ -166,11 +181,35 @@ class PeerClient:
                 self._drop(peer_id)
                 return None
 
-            reply_payload = reply.get("payload")
-            if not isinstance(reply_payload, dict):
-                logger.warning("peer %s sent a malformed reply %r", peer_id, reply)
-                return None
-            return reply_payload
+            return self._validated_reply_payload(peer_id, message_type, reply)
+
+    def _validated_reply_payload(
+        self,
+        peer_id: NodeId,
+        message_type: serialization.PeerRpcMessageType,
+        reply: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Return the reply's payload when its type matches the request, else drop it.
+
+        A reply of the wrong type means the connection is out of sync, so the
+        connection is dropped instead of decoding it with the wrong decoder.
+        """
+        expected = _EXPECTED_REPLY.get(message_type)
+        if reply.get("type") != (expected.value if expected is not None else None):
+            logger.warning(
+                "peer %s sent %r as a reply to %s; dropping connection",
+                peer_id,
+                reply.get("type"),
+                message_type.name,
+            )
+            self._drop(peer_id)
+            return None
+        reply_payload = reply.get("payload")
+        if not isinstance(reply_payload, dict):
+            logger.warning("peer %s sent a malformed reply %r", peer_id, reply)
+            self._drop(peer_id)
+            return None
+        return reply_payload
 
     def _drop(self, peer_id: NodeId) -> None:
         """Forget a broken connection."""

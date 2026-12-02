@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 # A proposal that gets no answer in this long is treated as failed. Without a
 # bound, a chat server whose Raft node died would wait forever and the client
 # would never see an error.
-PROPOSAL_TIMEOUT = 2.0
+PROPOSAL_TIMEOUT = 5.0
 
 
 class RaftClient:

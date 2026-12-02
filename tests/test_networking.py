@@ -361,3 +361,101 @@ async def test_chat_api_serves_history_request() -> None:
     finally:
         writer.close()
         await server.stop()
+
+
+# ----------------------------------------------------------------------
+# reply / connection synchronization (stale-reply desync fix)
+# ----------------------------------------------------------------------
+
+
+async def test_peer_client_drops_connection_when_exchange_is_cancelled() -> None:
+    """A cancelled exchange drops its connection so a late reply is never mis-read.
+
+    Without the drop, the next request on that peer would read the abandoned
+    reply and decode it with the wrong decoder (the KeyError seen on real VMs).
+    """
+    port = free_port()
+    received = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await serialization.read_message(reader)
+        received.set()
+        await release.wait()  # hold the connection open, never reply
+
+    server = await asyncio.start_server(handler, "127.0.0.1", port)
+    peer_id = NodeId("n2")
+    peers = {peer_id: PeerAddress(node_id=peer_id, host="127.0.0.1", port=port)}
+    client = PeerClient(peers)
+    try:
+        vote = RequestVote(term=1, candidate_id=NodeId("n1"), last_log_index=0, last_log_term=0)
+        task = asyncio.create_task(client.send_request_vote(peer_id, vote))
+        await received.wait()
+        assert peer_id in client.connections
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert peer_id not in client.connections
+    finally:
+        await client.close()
+        release.set()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_peer_client_drops_connection_on_wrong_reply_type() -> None:
+    """A reply of the wrong type is rejected and its connection dropped."""
+    port = free_port()
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await serialization.read_message(reader)
+        # Answer a REQUEST_VOTE with an APPEND_ENTRIES_REPLY: the wrong type.
+        await serialization.write_message(
+            writer,
+            {
+                "type": serialization.PeerRpcMessageType.RR_APPEND_ENTRIES_REPLY.value,
+                "payload": {"term": 1, "success": True, "match_index": 0},
+            },
+        )
+
+    server = await asyncio.start_server(handler, "127.0.0.1", port)
+    peer_id = NodeId("n2")
+    peers = {peer_id: PeerAddress(node_id=peer_id, host="127.0.0.1", port=port)}
+    client = PeerClient(peers)
+    try:
+        vote = RequestVote(term=1, candidate_id=NodeId("n1"), last_log_index=0, last_log_term=0)
+        assert await client.send_request_vote(peer_id, vote) is None
+        assert peer_id not in client.connections
+    finally:
+        await client.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_chat_api_survives_a_bad_request_and_keeps_serving() -> None:
+    """A malformed PROPOSE_REQUEST is answered, and the connection stays usable."""
+    node = FakeNode()
+    server = ChatApiServer("127.0.0.1", free_port(), cast("RaftNode", node))
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+    try:
+        # A request with no "command" would raise KeyError if unhandled.
+        await serialization.write_message(writer, {"type": "PROPOSE_REQUEST", "payload": {}})
+        first = await serialization.read_message(reader)
+        assert first is not None
+        assert first["type"] == "PROPOSAL_RESULT"
+        assert serialization.proposal_result_from_dict(first["payload"]).accepted is False
+
+        # The same connection still works for a well-formed request.
+        command = Command(type="POST_MESSAGE", payload={"text": "hi"})
+        await serialization.write_message(
+            writer,
+            {"type": "PROPOSE_REQUEST", "payload": {"command": serialization.to_dict(command)}},
+        )
+        second = await serialization.read_message(reader)
+        assert second is not None
+        assert serialization.proposal_result_from_dict(second["payload"]) == node.proposal_result
+        assert node.received_proposals == [command]
+    finally:
+        writer.close()
+        await server.stop()
