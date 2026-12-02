@@ -12,8 +12,9 @@ import logging
 
 from client.client import ChatClient
 
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
+# The client is an interactive terminal program. Logging is disabled so the chat
+# output stays clean; chat messages are printed directly.
+logging.disable(logging.CRITICAL)
 
 
 def parse_args() -> argparse.Namespace:
@@ -54,7 +55,6 @@ def main() -> None:
     """Connect, then read from standard input until the user quits."""
     args = parse_args()
     client = ChatClient(args.host, args.port, args.username, args.filename)
-    logging.info("Started client %s", args.username)
 
     asyncio.run(_run(client))
 

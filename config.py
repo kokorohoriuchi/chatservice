@@ -27,9 +27,8 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class LoggingConfig:
-    """Where and how each process writes its local event log."""
+    """How each process writes its local event log to the console."""
 
-    directory: str = "logs"
     level: str = "INFO"
     format: str = "%(asctime)s %(levelname)-8s %(name)s %(message)s"
 
@@ -174,10 +173,6 @@ def _parse_logging(raw: Any) -> LoggingConfig:
     if not isinstance(raw, dict):
         raise ConfigError('"logging" must be a JSON object')
 
-    directory = raw.get("directory", LoggingConfig.directory)
-    if not isinstance(directory, str) or not directory:
-        raise ConfigError('"logging" is missing a non-empty "directory" string')
-
     level = raw.get("level", LoggingConfig.level)
     if not isinstance(level, str) or level.upper() not in logging.getLevelNamesMapping():
         raise ConfigError(f'"logging" has an invalid "level": {level!r}')
@@ -186,7 +181,7 @@ def _parse_logging(raw: Any) -> LoggingConfig:
     if not isinstance(log_format, str) or not log_format:
         raise ConfigError('"logging" is missing a non-empty "format" string')
 
-    return LoggingConfig(directory=directory, level=level.upper(), format=log_format)
+    return LoggingConfig(level=level.upper(), format=log_format)
 
 
 def _require_str(source: dict[str, Any], key: str, owner: str) -> str:

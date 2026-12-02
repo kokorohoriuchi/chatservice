@@ -14,11 +14,9 @@ Run from the repository root.
 uv run python scripts/run_cluster.py
 ```
 
-It always reads `config.json` and clears the `logs/` directory on startup.
-
-Each process writes its own log under `logs/` (`node-node1.log`,
-`chat-chat1.log`). Chat history and metrics files are written under `client/`
-and the working directory, and are gitignored.
+It always reads `config.json`. Each process logs to the console. Chat history
+and metrics files are written under `client/` and the working directory, and are
+gitignored.
 
 ## Connecting a client
 

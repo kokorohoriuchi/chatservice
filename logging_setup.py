@@ -1,24 +1,33 @@
-"""Per-process file logging."""
+"""Per-process logging setup.
+
+Each process configures the root logger once, so that every module logger in
+the process (raft.election, raft.networking.peer_client, chat_server.server,
+...) is captured. Records go to the console.
+"""
 
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from config import LoggingConfig
 
+# Marks the handler this module installs, so setup_logging stays idempotent.
+_HANDLER_MARKER = "_chatservice_handler"
+
 
 def setup_logging(name: str, config: LoggingConfig) -> logging.Logger:
-    """Return a logger that writes to <config.directory>/<name>.log."""
-    logger = logging.getLogger(name)
-    logger.setLevel(config.level)
-    logger.propagate = False
+    """Configure console logging for one process and return its named logger.
 
-    if not logger.handlers:
-        directory = Path(config.directory)
-        directory.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(directory / f"{name}.log", encoding="utf-8")
+    The handler is attached to the root logger so that messages from every
+    module logger propagate to it.
+    """
+    root = logging.getLogger()
+    root.setLevel(config.level)
+
+    if not any(getattr(handler, _HANDLER_MARKER, False) for handler in root.handlers):
+        handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter(config.format))
-        logger.addHandler(handler)
+        setattr(handler, _HANDLER_MARKER, True)
+        root.addHandler(handler)
 
-    return logger
+    return logging.getLogger(name)

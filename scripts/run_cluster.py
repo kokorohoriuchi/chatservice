@@ -12,7 +12,6 @@ Run from the repository root:
 
 from __future__ import annotations
 
-import shutil
 import signal
 import socket
 import subprocess
@@ -29,9 +28,8 @@ from config import ClusterConfig, load_config  # noqa: E402
 # How long to wait for a process to open its port before giving up.
 STARTUP_TIMEOUT = 15.0
 
-# Defaults for the cluster configuration and per-process logs.
+# Defaults for the cluster configuration.
 CONFIG_PATH = "config.json"
-LOG_DIR = "logs"
 
 
 def port_is_open(host: str, port: int) -> bool:
@@ -65,11 +63,6 @@ def main() -> int:
         return 1
 
     cluster: ClusterConfig = load_config(config_path)
-
-    log_dir = REPO_ROOT / LOG_DIR
-    if log_dir.exists():
-        shutil.rmtree(log_dir)
-    log_dir.mkdir(parents=True, exist_ok=True)
 
     processes: list[subprocess.Popen[bytes]] = []
     reported: set[int] = set()
@@ -158,7 +151,6 @@ def main() -> int:
                 f"  {server_id}: ws://{server.host}:{server.port}  "
                 f"(raft node {server.raft_node_id})"
             )
-        print(f"Logs: {log_dir}")
         print()
         print("Connect a client in another terminal, for example:")
         first = next(iter(cluster.chat_servers.values()))
