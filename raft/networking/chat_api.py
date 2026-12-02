@@ -15,14 +15,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChatRaftMessageType(Enum):
+class ChatApiMessageType(Enum):
     """The kinds of message that travel between a chat server and its Raft node."""
 
-    PROPOSE_REQUEST = "PROPOSE_REQUEST"
-    PROPOSAL_RESULT = "PROPOSAL_RESULT"
-    COMMITTED_ENTRY = "COMMITTED_ENTRY"
-    HISTORY_REQUEST = "HISTORY_REQUEST"
-    HISTORY_REPLY = "HISTORY_REPLY"
+    CR_PROPOSE_REQUEST = "PROPOSE_REQUEST"
+    CR_PROPOSE_REPLY = "PROPOSAL_RESULT"
+    CR_COMMITTED_ENTRY_PUSH = "COMMITTED_ENTRY"
+    CR_HISTORY_REQUEST = "HISTORY_REQUEST"
+    CR_HISTORY_REPLY = "HISTORY_REPLY"
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ class ChatApiServer:
     async def notify_committed_entry(self, entry: LogEntry) -> None:
         """Disseminate a COMMITTED_ENTRY to every connected chat server."""
         await self._disseminate(
-            ChatRaftMessageType.COMMITTED_ENTRY,
+            ChatApiMessageType.CR_COMMITTED_ENTRY_PUSH,
             {"entry": entry},
         )
 
@@ -94,9 +94,9 @@ class ChatApiServer:
                 if not isinstance(payload, dict):
                     logger.warning("chat server %s sent a malformed payload", peer)
                     continue
-                if raw_type == ChatRaftMessageType.PROPOSE_REQUEST.value:
+                if raw_type == ChatApiMessageType.CR_PROPOSE_REQUEST.value:
                     await self._handle_propose_request(writer, peer, payload)
-                elif raw_type == ChatRaftMessageType.HISTORY_REQUEST.value:
+                elif raw_type == ChatApiMessageType.CR_HISTORY_REQUEST.value:
                     await self._handle_history_request(writer, peer, payload)
                 else:
                     logger.warning("chat server %s sent an unsupported message", peer)
@@ -111,14 +111,14 @@ class ChatApiServer:
     async def _handle_propose_request(
         self, writer: asyncio.StreamWriter, peer: Any, payload: dict[str, Any]
     ) -> None:
-        """Propose a command and write the PROPOSAL_RESULT back."""
+        """Propose a command and write the CR_PROPOSE_REPLY back."""
         logger.debug("handling PROPOSE_REQUEST from chat server %s", peer)
         command = serialization.command_from_dict(payload["command"])
         result = await self.node.propose(command)
         await serialization.write_message(
             writer,
             {
-                "type": ChatRaftMessageType.PROPOSAL_RESULT.value,
+                "type": ChatApiMessageType.CR_PROPOSE_REPLY.value,
                 "payload": result,
             },
         )
@@ -126,25 +126,25 @@ class ChatApiServer:
     async def _handle_history_request(
         self, writer: asyncio.StreamWriter, peer: Any, payload: dict[str, Any]
     ) -> None:
-        """Serve committed entries from the log and write a HISTORY_REPLY back."""
+        """Serve committed entries from the log and write a CR_HISTORY_REPLY back."""
         logger.debug("handling HISTORY_REQUEST from chat server %s", peer)
         request = serialization.history_request_from_dict(payload)
         entries = self.node.committed_entries(request.from_index, request.to_index)
         await serialization.write_message(
             writer,
             {
-                "type": ChatRaftMessageType.HISTORY_REPLY.value,
+                "type": ChatApiMessageType.CR_HISTORY_REPLY.value,
                 "payload": HistoryReply(entries=entries),
             },
         )
 
     async def _disseminate(
-        self, message_type: ChatRaftMessageType, payload: dict[str, object]
+        self, message_type: ChatApiMessageType, payload: dict[str, object]
     ) -> None:
         """Write one message to every connected chat server."""
         message = {"type": message_type.value, "payload": payload}
         logger.debug(
-            "disseminating %s to %d chat server(s)", message_type.value, len(self.connections)
+            "disseminating %s to %d chat server(s)", message_type.name, len(self.connections)
         )
         for writer in list(self.connections):
             if writer.is_closing():

@@ -16,9 +16,9 @@ import chat_server.message as csmessage
 from chat_server.message import (
     ChatMessage,
     ClientMessage,
-    ClientMessageType,
+    ClientToServerMessageType,
     ServerMessage,
-    ServerMessageType,
+    ServerToClientMessageType,
 )
 from chat_server.raft_client import RaftClient
 from raft.types import Command, LogEntry
@@ -96,14 +96,14 @@ class ChatServer:
     ) -> None:
         """Route one client message to the matching handler.
 
-        SEND_MESSAGE calls handle_propose_message with csmessage.to_command, and sends ERROR if
-        rejected.
+        CS_SEND_MESSAGE calls handle_propose_message with csmessage.to_command, and sends SC_ERROR
+        if rejected.
         """
-        if message.type is ClientMessageType.JOIN:
+        if message.type is ClientToServerMessageType.CS_JOIN:
             await self.handle_join(client_id, connection)
             await self.request_history(client_id, from_index=1, to_index=None)
                                     
-        elif message.type is ClientMessageType.SEND_MESSAGE:
+        elif message.type is ClientToServerMessageType.CS_SEND_MESSAGE:
             command = csmessage.to_command(message)
             await self.handle_propose_message(command, client_id)
         
@@ -113,7 +113,7 @@ class ChatServer:
             )
             await self._send_to_client(
                 client_id, 
-                ServerMessage(type=ServerMessageType.ERROR)
+                ServerMessage(type=ServerToClientMessageType.SC_ERROR)
             )
    
     async def handle_join(
@@ -138,7 +138,7 @@ class ChatServer:
             await self._send_to_client(
                 client_id,
                 ServerMessage(
-                    type=ServerMessageType.SEND_MESSAGE_REPLY,
+                    type=ServerToClientMessageType.SC_SEND_MESSAGE_REPLY,
                     payload={
                         "accepted": True,
                         "error": None
@@ -149,7 +149,7 @@ class ChatServer:
             await self._send_to_client(
                 client_id,
                 ServerMessage(
-                    type=ServerMessageType.SEND_MESSAGE_REPLY,
+                    type=ServerToClientMessageType.SC_SEND_MESSAGE_REPLY,
                     payload={
                         "accepted": False,
                         "error": result.error
@@ -199,7 +199,7 @@ class ChatServer:
             chat_messages.append(chat_message)
             
         server_msg = ServerMessage(
-            type=ServerMessageType.JOIN_REPLY,
+            type=ServerToClientMessageType.SC_JOIN_REPLY,
             payload={"history": chat_messages}
         )
         
@@ -215,11 +215,14 @@ class ChatServer:
         Call _send_to_client for each entry in self.clients.
         """
         server_msg = ServerMessage(
-            type=ServerMessageType.NEW_MESSAGE,
+            type=ServerToClientMessageType.SC_NEW_MESSAGE_PUSH,
             payload=csmessage.chat_message_to_dict(message)
         )
         
-        logger.info("Broadcasting %s to all clients", ServerMessageType.NEW_MESSAGE.value)
+        logger.info(
+            "Broadcasting %s to all clients",
+            ServerToClientMessageType.SC_NEW_MESSAGE_PUSH.name,
+        )
         await asyncio.gather(
             *(
                 self._send_to_client(client_id, server_msg)

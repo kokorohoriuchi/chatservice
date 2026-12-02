@@ -87,7 +87,7 @@ class FakeNode:
 async def exchange(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
-    message_type: serialization.PeerMessageType,
+    message_type: serialization.PeerRpcMessageType,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Send one peer message and return the decoded reply."""
@@ -217,9 +217,12 @@ async def test_peer_server_dispatches_every_rpc_type() -> None:
     try:
         vote = RequestVote(term=2, candidate_id=NodeId("n2"), last_log_index=0, last_log_term=0)
         reply = await exchange(
-            reader, writer, serialization.PeerMessageType.REQUEST_VOTE, serialization.to_dict(vote)
+            reader,
+            writer,
+            serialization.PeerRpcMessageType.RR_REQUEST_VOTE,
+            serialization.to_dict(vote),
         )
-        assert reply["type"] == serialization.PeerMessageType.REQUEST_VOTE_REPLY.value
+        assert reply["type"] == serialization.PeerRpcMessageType.RR_REQUEST_VOTE_REPLY.value
         assert (
             serialization.request_vote_reply_from_dict(reply["payload"]) == node.request_vote_reply
         )
@@ -229,10 +232,10 @@ async def test_peer_server_dispatches_every_rpc_type() -> None:
         reply = await exchange(
             reader,
             writer,
-            serialization.PeerMessageType.APPEND_ENTRIES,
+            serialization.PeerRpcMessageType.RR_APPEND_ENTRIES,
             serialization.to_dict(append),
         )
-        assert reply["type"] == serialization.PeerMessageType.APPEND_ENTRIES_REPLY.value
+        assert reply["type"] == serialization.PeerRpcMessageType.RR_APPEND_ENTRIES_REPLY.value
         assert (
             serialization.append_entries_reply_from_dict(reply["payload"])
             == node.append_entries_reply
@@ -243,10 +246,10 @@ async def test_peer_server_dispatches_every_rpc_type() -> None:
         reply = await exchange(
             reader,
             writer,
-            serialization.PeerMessageType.FORWARD_PROPOSAL,
+            serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL,
             {"command": serialization.to_dict(command)},
         )
-        assert reply["type"] == serialization.PeerMessageType.FORWARD_PROPOSAL_REPLY.value
+        assert reply["type"] == serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL_REPLY.value
         assert serialization.proposal_result_from_dict(reply["payload"]) == node.proposal_result
         assert node.received_forwarded == [command]
     finally:

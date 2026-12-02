@@ -13,7 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from raft.networking import serialization
-from raft.networking.chat_api import ChatRaftMessageType
+from raft.networking.chat_api import ChatApiMessageType
 from raft.types import Command, HistoryReply, LogEntry, ProposalResult
 
 CommittedEntryHandler = Callable[[LogEntry], Awaitable[None]]
@@ -67,7 +67,7 @@ class RaftClient:
         
 
     async def propose(self, command: Command) -> ProposalResult:
-        """Send a PROPOSE_REQUEST and await the matching PROPOSAL_RESULT.
+        """Send a CR_PROPOSE_REQUEST and await the matching CR_PROPOSE_REPLY.
 
         A missing connection, a write error, or a silent Raft node all come back
         as a rejected result rather than an exception, so the chat server can
@@ -76,12 +76,12 @@ class RaftClient:
         Write the request, then await self.pending_proposal, which _listen
         resolves. Called by ChatServer.handle_propose_message.
         """
-        logger.debug("Sending PROPOSE_REQUEST to raft node %s:%s", 
+        logger.debug("Sending CR_PROPOSE_REQUEST to raft node %s:%s", 
                      self.host, self.port)
         
         if self.writer is None:
             error_str = "Server not connected to raft node"
-            logger.warning("Sending PROPOSE_REQUEST failed: %s", error_str)
+            logger.warning("Sending CR_PROPOSE_REQUEST failed: %s", error_str)
             return ProposalResult(accepted=False, error=error_str)
 
         self.pending_proposal = asyncio.get_running_loop().create_future()
@@ -91,13 +91,13 @@ class RaftClient:
                 writer=self.writer,
                 payload=
                 {
-                    "type": ChatRaftMessageType.PROPOSE_REQUEST.value,
+                    "type": ChatApiMessageType.CR_PROPOSE_REQUEST.value,
                     "payload": {"command": command}
                 }
             )
         except Exception:
             error_str = "Error at write_message()"
-            logger.warning("Sending PROPOSE_REQUEST failed: %s", error_str)
+            logger.warning("Sending CR_PROPOSE_REQUEST failed: %s", error_str)
             return ProposalResult(accepted=False, error=error_str)
 
         try:
@@ -106,7 +106,7 @@ class RaftClient:
                 timeout=self.proposal_timeout,
             )
         except TimeoutError:
-            error_str = "Receiving PROPOSAL_RESULT from raft node timed out"
+            error_str = "Receiving CR_PROPOSE_REPLY from raft node timed out"
             logger.warning(error_str)
             self.pending_proposal = None
             return ProposalResult(accepted=False, error=error_str)
@@ -123,13 +123,13 @@ class RaftClient:
     async def request_history(
         self, from_index: int = 1, to_index: int | None = None
     ) -> HistoryReply:
-        """Send a HISTORY_REQUEST and await the matching HISTORY_REPLY.
+        """Send a CR_HISTORY_REQUEST and await the matching CR_HISTORY_REPLY.
 
         Write the request, then await self.pending_history, which _listen
         resolves. Called by ChatServer.request_history.
         """
         
-        logger.debug("Sending HISTORY_REQUEST to raft node %s:%s", self.host, self.port)
+        logger.debug("Sending CR_HISTORY_REQUEST to raft node %s:%s", self.host, self.port)
         
         if self.writer is None:
             raise ConnectionError("Not connected to Raft node")
@@ -141,7 +141,7 @@ class RaftClient:
                 writer=self.writer,
                 payload=
                 {
-                    "type": ChatRaftMessageType.HISTORY_REQUEST.value,
+                    "type": ChatApiMessageType.CR_HISTORY_REQUEST.value,
                     "payload": {
                         "from_index": from_index,
                         "to_index": to_index,
@@ -151,7 +151,7 @@ class RaftClient:
         except Exception as exc:
             logger.warning(
                 "error sending %s to a raft node %r: %s", 
-                ChatRaftMessageType.HISTORY_REQUEST.value, self.host, exc
+                ChatApiMessageType.CR_HISTORY_REQUEST.name, self.host, exc
             )
             raise exc
             
@@ -186,11 +186,11 @@ class RaftClient:
 
 
     async def _listen(self) -> None:
-        """Read pushed messages and resolve the pending proposal when its reply arrives.
+        """Read pushed messages and resolve the pending request when its reply arrives.
 
-        Use serialization.read_message. Dispatch COMMITTED_ENTRY to
-        self.committed_entry_handler, PROPOSAL_RESULT to self.pending_proposal,
-        and HISTORY_REPLY to self.pending_history.
+        Use serialization.read_message. Dispatch CR_COMMITTED_ENTRY_PUSH to
+        self.committed_entry_handler, CR_PROPOSE_REPLY to self.pending_proposal,
+        and CR_HISTORY_REPLY to self.pending_history.
         (serialization.proposal_result_from_dict, serialization.entry_from_dict,
         serialization.history_reply_from_dict)
         """
@@ -215,19 +215,19 @@ class RaftClient:
                     continue
                 
                 try:
-                    message_type = ChatRaftMessageType(raw_type)
+                    message_type = ChatApiMessageType(raw_type)
                 except ValueError:
                     logger.warning("received unknown raft node message type %r", raw_type)
                     continue
                         
-                logger.debug("dispatching message from raft node: %s", message_type.value)
+                logger.debug("dispatching message from raft node: %s", message_type.name)
                         
-                if message_type is ChatRaftMessageType.COMMITTED_ENTRY:
+                if message_type is ChatApiMessageType.CR_COMMITTED_ENTRY_PUSH:
                     entry = serialization.entry_from_dict(payload["entry"])
                     if self.committed_entry_handler is not None:
                         await self.committed_entry_handler(entry)
                     
-                if message_type is ChatRaftMessageType.PROPOSAL_RESULT:
+                if message_type is ChatApiMessageType.CR_PROPOSE_REPLY:
                     proposal_result = serialization.proposal_result_from_dict(payload)
                     if (
                         self.pending_proposal is not None
@@ -235,7 +235,7 @@ class RaftClient:
                     ):
                         self.pending_proposal.set_result(proposal_result)
                 
-                if message_type is ChatRaftMessageType.HISTORY_REPLY:
+                if message_type is ChatApiMessageType.CR_HISTORY_REPLY:
                     history_reply = serialization.history_reply_from_dict(payload)
                     if (
                         self.pending_history is not None

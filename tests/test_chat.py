@@ -17,7 +17,7 @@ from chat_server.raft_client import RaftClient
 from chat_server.server import ChatServer
 from client.client import ChatClient
 from raft.networking import serialization
-from raft.networking.chat_api import ChatRaftMessageType
+from raft.networking.chat_api import ChatApiMessageType
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -159,7 +159,7 @@ class FakeRaftNode:
         await serialization.write_message(
             self.writer,
             {
-                "type": ChatRaftMessageType.PROPOSAL_RESULT.value,
+                "type": ChatApiMessageType.CR_PROPOSE_REPLY.value,
                 "payload": {
                     "accepted": accepted,
                     "error": error,
@@ -173,7 +173,7 @@ class FakeRaftNode:
         await serialization.write_message(
             self.writer,
             {
-                "type": ChatRaftMessageType.HISTORY_REPLY.value,
+                "type": ChatApiMessageType.CR_HISTORY_REPLY.value,
                 "payload": payload,
             },
         )
@@ -185,7 +185,7 @@ class FakeRaftNode:
         await serialization.write_message(
             self.writer,
             {
-                "type": ChatRaftMessageType.COMMITTED_ENTRY.value,
+                "type": ChatApiMessageType.CR_COMMITTED_ENTRY_PUSH.value,
                 "payload": {"entry": payload},
             },
         )

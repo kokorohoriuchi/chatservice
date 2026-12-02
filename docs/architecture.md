@@ -37,17 +37,27 @@ flowchart TB
     R1 <-->|"RPC peer :7003"| R3
 ```
 
-Three connection types exist.
+Three connection types exist. Every message type is named after its boundary,
+so the enum tells you at a glance which link it crosses.
 
 1. **Chat client to chat server.** A WebSocket carrying a plain request and
-   response protocol. The client sends SEND_MESSAGE. The server sends NEW_MESSAGE
-   or ERROR.
-2. **Chat server to its local Raft node.** The chat API. The chat server sends
-   PROPOSE_REQUEST and receives PROPOSAL_RESULT as the reply. The Raft node pushes
-   COMMITTED_ENTRY without being asked.
-3. **Raft node to Raft node.** The peer protocol. REQUEST_VOTE,
-   REQUEST_VOTE_REPLY, APPEND_ENTRIES, APPEND_ENTRIES_REPLY, and the two
-   forwarding messages FORWARD_PROPOSAL and FORWARD_PROPOSAL_REPLY.
+   response protocol. `ClientToServerMessageType` (`CS_JOIN`, `CS_SEND_MESSAGE`)
+   flows up. `ServerToClientMessageType` (`SC_JOIN_REPLY`,
+   `SC_SEND_MESSAGE_REPLY`, `SC_NEW_MESSAGE_PUSH`, `SC_ERROR`) flows down. The
+   `_PUSH` suffix marks a message the server sends without being asked.
+2. **Chat server to its local Raft node.** The chat API.
+   `ChatApiMessageType` covers both directions. The chat server sends
+   `CR_PROPOSE_REQUEST` and receives `CR_PROPOSE_REPLY`, and sends
+   `CR_HISTORY_REQUEST` and receives `CR_HISTORY_REPLY`. The Raft node pushes
+   `CR_COMMITTED_ENTRY_PUSH` without being asked.
+3. **Raft node to Raft node.** The peer protocol. `PeerRpcMessageType` covers
+   `RR_REQUEST_VOTE`, `RR_REQUEST_VOTE_REPLY`, `RR_APPEND_ENTRIES`,
+   `RR_APPEND_ENTRIES_REPLY`, and the two forwarding messages
+   `RR_FORWARD_PROPOSAL` and `RR_FORWARD_PROPOSAL_REPLY`.
+
+The relative wire strings are the original short forms (`JOIN`,
+`PROPOSE_REQUEST`, `APPEND_ENTRIES`), so the enum value and the enum member
+name differ by design. Read the member name for meaning.
 
 Each chat server is pinned to exactly one Raft node, and that pairing comes from
 the configuration file. A chat server never talks to a remote Raft node.

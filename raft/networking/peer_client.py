@@ -47,7 +47,7 @@ class PeerClient:
 
         payload = await self._exchange(
             peer_id,
-            serialization.PeerMessageType.REQUEST_VOTE,
+            serialization.PeerRpcMessageType.RR_REQUEST_VOTE,
             {"term": request.term, "candidate_id": request.candidate_id,
              "last_log_index": request.last_log_index, "last_log_term": request.last_log_term},
         )
@@ -62,7 +62,7 @@ class PeerClient:
 
         payload = await self._exchange(
             peer_id,
-            serialization.PeerMessageType.APPEND_ENTRIES,
+            serialization.PeerRpcMessageType.RR_APPEND_ENTRIES,
             {
                 "term": request.term,
                 "leader_id": request.leader_id,
@@ -82,7 +82,7 @@ class PeerClient:
         """Ask the leader to append a command on this node's behalf."""
 
         payload = await self._exchange(
-            peer_id, serialization.PeerMessageType.FORWARD_PROPOSAL, {"command": command}
+            peer_id, serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL, {"command": command}
         )
         if payload is None:
             return None
@@ -96,7 +96,10 @@ class PeerClient:
         self.connections.clear()
 
     async def _exchange(
-        self, peer_id: NodeId, message_type: serialization.PeerMessageType, payload: dict[str, Any]
+        self,
+        peer_id: NodeId,
+        message_type: serialization.PeerRpcMessageType,
+        payload: dict[str, Any],
     ) -> dict[str, Any] | None:
         """Send one message to a peer and await its reply, or None on timeout."""
 
@@ -133,7 +136,7 @@ class PeerClient:
                     peer_address.port,
                 )
 
-            logger.debug("sending %s to peer %s", message_type.value, peer_id)
+            logger.debug("sending %s to peer %s", message_type.name, peer_id)
             try:
                 await serialization.write_message(
                     connection.writer, {"type": message_type.value, "payload": payload}
@@ -145,7 +148,7 @@ class PeerClient:
             except TimeoutError:
                 logger.warning(
                     "timed out waiting for %s reply from peer %s after %.1fs",
-                    message_type.value,
+                    message_type.name,
                     peer_id,
                     self.request_timeout,
                 )
@@ -153,7 +156,7 @@ class PeerClient:
                 return None
             except Exception as exc:
                 logger.warning(
-                    "error exchanging %s with peer %s: %s", message_type.value, peer_id, exc
+                    "error exchanging %s with peer %s: %s", message_type.name, peer_id, exc
                 )
                 self._drop(peer_id)
                 return None

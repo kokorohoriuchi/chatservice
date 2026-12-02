@@ -81,36 +81,36 @@ class PeerServer:
             return None
 
         try:
-            message_type = serialization.PeerMessageType(raw_type)
+            message_type = serialization.PeerRpcMessageType(raw_type)
         except ValueError:
             logger.warning("received unknown peer message type %r", raw_type)
             return None
 
-        logger.debug("dispatching peer message %s", message_type.value)
+        logger.debug("dispatching peer message %s", message_type.name)
 
-        if message_type is serialization.PeerMessageType.REQUEST_VOTE:
+        if message_type is serialization.PeerRpcMessageType.RR_REQUEST_VOTE:
             request = serialization.request_vote_from_dict(payload)
             reply = await self.node.handle_request_vote(request)
             return {
-                "type": serialization.PeerMessageType.REQUEST_VOTE_REPLY.value,
+                "type": serialization.PeerRpcMessageType.RR_REQUEST_VOTE_REPLY.value,
                 "payload": reply,
             }
 
-        if message_type is serialization.PeerMessageType.APPEND_ENTRIES:
+        if message_type is serialization.PeerRpcMessageType.RR_APPEND_ENTRIES:
             append_request = serialization.append_entries_from_dict(payload)
             append_reply = await self.node.handle_append_entries(append_request)
             return {
-                "type": serialization.PeerMessageType.APPEND_ENTRIES_REPLY.value,
+                "type": serialization.PeerRpcMessageType.RR_APPEND_ENTRIES_REPLY.value,
                 "payload": append_reply,
             }
 
-        if message_type is serialization.PeerMessageType.FORWARD_PROPOSAL:
+        if message_type is serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL:
             command = serialization.command_from_dict(payload["command"])
             result = await self.node.handle_forward_proposal(command)
             return {
-                "type": serialization.PeerMessageType.FORWARD_PROPOSAL_REPLY.value,
+                "type": serialization.PeerRpcMessageType.RR_FORWARD_PROPOSAL_REPLY.value,
                 "payload": result,
             }
 
-        logger.warning("received unhandled peer message type %s", message_type.value)
+        logger.warning("received unhandled peer message type %s", message_type.name)
         return None

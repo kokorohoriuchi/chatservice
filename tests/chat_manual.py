@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from config import load_config
-from raft.networking.chat_api import ChatRaftMessageType
+from raft.networking.chat_api import ChatApiMessageType
 from tests.test_chat import (
     ARCEUS_MSG,
     BULBASAUR_MSG,
@@ -83,7 +83,7 @@ async def test_cli_send_message() -> None:
         # Fake raft node waits until the server asks for history 
         while len(raft_node.received_messages) < 1:
             await asyncio.sleep(0.01)
-        assert raft_node.received_messages[0]["type"] == ChatRaftMessageType.HISTORY_REQUEST.value
+        assert raft_node.received_messages[0]["type"] == ChatApiMessageType.CR_HISTORY_REQUEST.value
         
         # Fake raft node sends server the history to client 1
         await raft_node.send_history_reply(
@@ -114,7 +114,7 @@ async def test_cli_send_message() -> None:
         # Fake raft node waits until the server asks for history 
         while len(raft_node.received_messages) < 2:
                     await asyncio.sleep(0.01)
-        assert raft_node.received_messages[1]["type"] == ChatRaftMessageType.HISTORY_REQUEST.value
+        assert raft_node.received_messages[1]["type"] == ChatApiMessageType.CR_HISTORY_REQUEST.value
         
         # Fake raft node sends server the history to client 2
         await raft_node.send_history_reply(
@@ -146,7 +146,7 @@ async def test_cli_send_message() -> None:
             proposal = raft_node.received_messages[processed_count]
             processed_count += 1
 
-            if proposal["type"] != ChatRaftMessageType.PROPOSE_REQUEST.value:
+            if proposal["type"] != ChatApiMessageType.CR_PROPOSE_REQUEST.value:
                 continue
 
             # Accept the proposal

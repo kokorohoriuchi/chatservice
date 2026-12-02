@@ -34,20 +34,20 @@ class ChatMessage:
     log_index: int | None = None # None used by client because raft leader issues the log_index
 
 
-class ClientMessageType(Enum):
+class ClientToServerMessageType(Enum):
     """The kinds of message a chat client sends to a chat server."""
 
-    JOIN = "JOIN"                   # When client starts a connection with server 
-    SEND_MESSAGE = "SEND_MESSAGE"   # When user submits a chat message
+    CS_JOIN = "JOIN"                   # When client starts a connection with server 
+    CS_SEND_MESSAGE = "SEND_MESSAGE"   # When user submits a chat message
 
 
-class ServerMessageType(Enum):
+class ServerToClientMessageType(Enum):
     """The kinds of message a chat server sends to a chat client."""
 
-    NEW_MESSAGE = "NEW_MESSAGE" # Pushing new chat message to client
-    JOIN_REPLY = "JOIN_REPLY"   # Reply newly joined client with chat history 
-    SEND_MESSAGE_REPLY = "SEND_MESSAGE_REPLY"
-    ERROR = "ERROR"
+    SC_NEW_MESSAGE_PUSH = "NEW_MESSAGE"       # Push new chat message to client
+    SC_JOIN_REPLY = "JOIN_REPLY"              # Reply newly joined client with chat history 
+    SC_SEND_MESSAGE_REPLY = "SEND_MESSAGE_REPLY"
+    SC_ERROR = "ERROR"
     
     
 def to_dict(value: Any) -> Any:
@@ -66,7 +66,7 @@ def to_dict(value: Any) -> Any:
 class ClientMessage:
     """An envelope for anything a chat client sends."""
 
-    type: ClientMessageType
+    type: ClientToServerMessageType
     sender: str
     payload: dict[str, Any] = field(default_factory=dict)
 
@@ -75,7 +75,7 @@ class ClientMessage:
 class ServerMessage:
     """An envelope for anything a chat server sends."""
 
-    type: ServerMessageType
+    type: ServerToClientMessageType
     payload: dict[str, Any] = field(default_factory=dict)
 
 
@@ -141,7 +141,7 @@ def encode_client_message(message: ClientMessage) -> dict[str, Any]:
 def decode_client_message(data: dict[str, Any]) -> ClientMessage:
     """Rebuild a ClientMessage from a dictionary produced by encode_client_message."""
     return ClientMessage(
-        type=ClientMessageType(data["type"]),
+        type=ClientToServerMessageType(data["type"]),
         sender=data["sender"],
         payload=data["payload"]
     )
@@ -158,7 +158,7 @@ def encode_server_message(message: ServerMessage) -> dict[str, Any]:
 def decode_server_message(data: dict[str, Any]) -> ServerMessage:
     """Rebuild a ServerMessage from a dictionary produced by encode_server_message."""
     return ServerMessage(
-        type=ServerMessageType(data["type"]),
+        type=ServerToClientMessageType(data["type"]),
         payload=data["payload"]
     )
 

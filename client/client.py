@@ -18,9 +18,9 @@ import chat_server.message as csmessage
 from chat_server.message import (
     ChatMessage,
     ClientMessage,
-    ClientMessageType,
+    ClientToServerMessageType,
     ServerMessage,
-    ServerMessageType,
+    ServerToClientMessageType,
 )
 from client.history import HistoryWriter
 from metrics import MetricsCollector, MetricType
@@ -55,7 +55,7 @@ class ChatClient:
         self._pending_e2e: dict[str, float] = {}
 
     async def connect(self) -> None:
-        """Open the connection and send a JOIN for this client's username.
+        """Open the connection and send a CS_JOIN for this client's username.
 
         Called by client/__main__.py.
         """
@@ -74,7 +74,7 @@ class ChatClient:
             
         # Sending server JOIN message and expecting a reply containing chat history
         join_message = ClientMessage(
-            type=ClientMessageType.JOIN,
+            type=ClientToServerMessageType.CS_JOIN,
             sender=self.username,
             payload={}
         )
@@ -91,7 +91,7 @@ class ChatClient:
         except Exception as exc:
             logger.warning(
                 "error sending %s to a server %r: %s",
-                ClientMessageType.JOIN.value, self.host, exc
+                ClientToServerMessageType.CS_JOIN.value, self.host, exc
             )
             raise exc
             
@@ -101,11 +101,11 @@ class ChatClient:
                 timeout=self.request_timeout,
             )
         except TimeoutError:
-            logger.warning("Timed out while waiting for server's JOIN_REPLY")
+            logger.warning("Timed out while waiting for server's SC_JOIN_REPLY")
             self.pending_join_reply = None
             return
         
-        logger.debug("Received JOIN_REPLY from server %s:%s", self.host, self.port)
+        logger.debug("Received SC_JOIN_REPLY from server %s:%s", self.host, self.port)
         logger.info("Connected to server at %s:%d", self.host, self.port)
         
         # Merge recent and local chat histories, then show what is new.
@@ -116,14 +116,14 @@ class ChatClient:
         
                 
     async def send_message(self, text: str) -> None:
-        """Send a SEND_MESSAGE to the chat server.
+        """Send a CS_SEND_MESSAGE to the chat server.
 
         """
 
         if self.connection is None:
             raise RuntimeError("Client is not connected to server")
 
-        logger.debug("Sending SEND_MESSAGE to server %s:%s", self.host, self.port)
+        logger.debug("Sending CS_SEND_MESSAGE to server %s:%s", self.host, self.port)
         meas_id = self.metrics.start_measure(MetricType.SUBMIT_RTT)
         
         client_msg_id = f"{self.username}-{next(self._msg_counter)}"
@@ -138,7 +138,7 @@ class ChatClient:
         self._pending_e2e[client_msg_id] = perf_counter()
         
         client_message = ClientMessage(
-            type=ClientMessageType.SEND_MESSAGE,
+            type=ClientToServerMessageType.CS_SEND_MESSAGE,
             sender=self.username,
             payload=csmessage.chat_message_to_dict(chat_message)
         )
@@ -155,7 +155,7 @@ class ChatClient:
             self.metrics.stop_and_record(meas_id, remarks="Sending to server failed")
             logger.warning(
                 "error sending %s to a server %r: %s", 
-                ClientMessageType.SEND_MESSAGE.value, self.host, exc
+                ClientToServerMessageType.CS_SEND_MESSAGE.value, self.host, exc
             )
             raise exc
             
@@ -167,7 +167,7 @@ class ChatClient:
             
         except TimeoutError:
             self.metrics.stop_and_record(meas_id, remarks="Timed out")
-            logger.warning("Timed out waiting for server's SEND_MESSAGE_REPLY")
+            logger.warning("Timed out waiting for server's SC_SEND_MESSAGE_REPLY")
             print("Message timed out")
             self.pending_send_message_reply = None
             return
@@ -210,7 +210,7 @@ class ChatClient:
                 
                 logger.debug("handling %s message from server", decoded_message.type.value)
                         
-                if decoded_message.type is ServerMessageType.NEW_MESSAGE:
+                if decoded_message.type is ServerToClientMessageType.SC_NEW_MESSAGE_PUSH:
                     chat_message = csmessage.chat_message_from_dict(decoded_message.payload)
                     sent_at = self._pending_e2e.pop(chat_message.client_msg_id, None)
                     if sent_at is not None:
@@ -220,22 +220,22 @@ class ChatClient:
                     self.history_writer.append(chat_message)
                     self._print_server_message(chat_message)
                     
-                if decoded_message.type is ServerMessageType.SEND_MESSAGE_REPLY:
+                if decoded_message.type is ServerToClientMessageType.SC_SEND_MESSAGE_REPLY:
                     if (
                         self.pending_send_message_reply is not None
                         and not self.pending_send_message_reply.done()
                     ):
                         self.pending_send_message_reply.set_result(decoded_message)
                     
-                if decoded_message.type is ServerMessageType.JOIN_REPLY:
+                if decoded_message.type is ServerToClientMessageType.SC_JOIN_REPLY:
                     if (
                         self.pending_join_reply is not None
                         and not self.pending_join_reply.done()
                     ):
                         self.pending_join_reply.set_result(decoded_message)
                 
-                if decoded_message.type is ServerMessageType.ERROR:
-                    logger.warning("Client received ERROR from server")
+                if decoded_message.type is ServerToClientMessageType.SC_ERROR:
+                    logger.warning("Client received SC_ERROR from server")
                             
         except Exception as exc:
             logger.exception("error handling server connection from %s:%s: %r", 
@@ -268,7 +268,7 @@ class ChatClient:
             self.connection = None
             
     def _build_history(self, message: ServerMessage) -> list[ChatMessage]:
-        """Merge a JOIN_REPLY history snapshot into the local history.
+        """Merge a SC_JOIN_REPLY history snapshot into the local history.
 
         Convert the server's history snapshot into ChatMessages and merge it
         into the client's local history. If the local history cannot be merged,
