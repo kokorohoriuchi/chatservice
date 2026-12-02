@@ -104,8 +104,9 @@ class ChatClient:
         logger.debug("Received JOIN_REPLY from server %s:%s", self.host, self.port)
         logger.info("Connected to server at %s:%d", self.host, self.port)
         
-        # Merge recent and local chat histories
-        self._build_history(history)
+        # Merge recent and local chat histories, then show what is new.
+        for chat_message in self._build_history(history):
+            self._print_server_message(chat_message)
         self.metrics.stop_and_record(meas_id)
         logger.info("Built chat history")
         
@@ -255,17 +256,20 @@ class ChatClient:
             logger.info("Connection to server %s:%d closed", self.host, self.port)
             self.connection = None
             
-    def _build_history(self, message: ServerMessage) -> None:
-        """Build the local chat history from a JOIN_REPLY.
+    def _build_history(self, message: ServerMessage) -> list[ChatMessage]:
+        """Merge a JOIN_REPLY history snapshot into the local history.
 
-        Convert the server's history snapshot into ChatMessages and
-        merge it into the client's local history. If the local history
-        cannot be merged, replace it with the server snapshot.
+        Convert the server's history snapshot into ChatMessages and merge it
+        into the client's local history. If the local history cannot be merged,
+        replace it with the server snapshot. Returns the messages that were not
+        already stored locally, so the caller can print them.
         """
         history = [
             csmessage.chat_message_from_dict(chat_message_dict) 
                    for chat_message_dict in message.payload["history"]
         ]
+
+        known_indices = {m.log_index for m in self.history_writer.all_messages()}
         
         try:
             self.history_writer.merge_history(history)
@@ -286,6 +290,12 @@ class ChatClient:
                     "failed to rebuild local history from server snapshot: %s",
                     replace_exc,
                 )
+                return []
+
+        return sorted(
+            (m for m in history if m.log_index not in known_indices),
+            key=lambda m: m.log_index or -1,
+        )
                
         
     def _print_server_message(self, message: ChatMessage) -> None:

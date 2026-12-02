@@ -62,6 +62,19 @@ Each Raft node declares a peer port for talking to other Raft nodes and a chat
 API port for talking to its local chat server. Each chat server declares a client
 port and names the Raft node it is pinned to.
 
+## Running the cluster locally
+
+`scripts/run_cluster.py` boots the whole cluster from `config.json`: one process
+per Raft node and one per chat server. It waits until the chat servers accept
+connections, prints how to connect a client, and shuts everything down on Ctrl+C.
+
+```bash
+uv run python scripts/run_cluster.py
+```
+
+See [scripts/README.md](scripts/README.md) for the options and how to connect a
+client.
+
 ## Running the client
 
 The client is a plain terminal program. It connects to a chat server over a

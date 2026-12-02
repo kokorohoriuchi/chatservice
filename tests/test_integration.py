@@ -179,6 +179,23 @@ async def test_late_joining_client_receives_missed_history(cluster: Cluster) -> 
     ]
 
 
+async def test_joining_client_prints_received_history(
+    cluster: Cluster, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A joining client prints the history it receives, not only live messages."""
+    server_id = cluster.server_id_for(cluster.node_ids[0])
+    alice = await cluster.connect_client(server_id, "alice")
+    await alice.send_message("hello history")
+    await wait_for_messages(alice, 1)
+
+    capsys.readouterr()  # Discard everything printed before the join.
+
+    jason = await cluster.connect_client(server_id, "jason")
+    await wait_for_messages(jason, 1)
+
+    assert "[alice] hello history" in capsys.readouterr().out
+
+
 # ----------------------------------------------------------------------
 # 5. Consensus: a single leader
 # ----------------------------------------------------------------------
