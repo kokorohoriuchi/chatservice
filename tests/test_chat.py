@@ -16,13 +16,11 @@ from chat_server.message import ChatMessage
 from chat_server.raft_client import RaftClient
 from chat_server.server import ChatServer
 from client.client import ChatClient
-from metrics import MetricsCollector
 from raft.networking import serialization
 from raft.networking.chat_api import ChatRaftMessageType
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
-metrics_collector = MetricsCollector("blabla")
 
 # ----------------------------------------------------------------------
 # Module constants
@@ -36,37 +34,37 @@ SERVER_IP = "127.0.0.2"
 ARCEUS_MSG = ChatMessage(
     sender="Arceus",
     text="Hello I'm Arceus",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="arceus-1",
 )
 
 BULBASAUR_MSG = ChatMessage(
     sender="Bulbasaur",
     text="Hello I'm Bulbasaur",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="bulbasaur-1",
 )
 
 CHARIZARD_MSG = ChatMessage(
     sender="Charizard",
     text="Hello I'm Charizard",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="charizard-1",
 )
 
 DITTO_MSG = ChatMessage(
     sender="Ditto",
     text="Hello I'm Ditto",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="ditto-1",
 )
 
 EEVEE_MSG = ChatMessage(
     sender="Eevee",
     text="Hello I'm Eevee",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="eevee-1",
 )
 
 FROAKIE_MSG = ChatMessage(
     sender="Froakie",
     text="Hello I'm Froakie",
-    sender_timestamp=metrics_collector.create_e2e_timestamp(),
+    client_msg_id="froakie-1",
 )
 
 CLIENT1_USERNAME = CHARIZARD_MSG.sender
@@ -195,7 +193,7 @@ class FakeRaftNode:
 # ----------------------------------------------------------------------
 # Helper functions
 # ---------------------------------------------------------------------
-def history_entry(index: int, sender: str, text: str, sender_timestamp: int, term: int = 1, 
+def history_entry(index: int, sender: str, text: str, client_msg_id: str, term: int = 1, 
                    ) -> dict[str, Any]:
     return {
         "index": index,
@@ -205,7 +203,7 @@ def history_entry(index: int, sender: str, text: str, sender_timestamp: int, ter
             "payload": {
                 "sender": sender,
                 "text": text,
-                "sender_timestamp": sender_timestamp
+                "client_msg_id": client_msg_id
             },
         },
     }
@@ -336,9 +334,9 @@ async def test_cs_client_join() -> None:
         {
             "entries": [
                 history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                              sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                              client_msg_id=ARCEUS_MSG.client_msg_id),
                 history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                              sender_timestamp=BULBASAUR_MSG.sender_timestamp),
+                              client_msg_id=BULBASAUR_MSG.client_msg_id),
             ]
         }
     )
@@ -367,7 +365,7 @@ async def test_cs_raft_node_push_message() -> None:
             1, 
             sender=BULBASAUR_MSG.sender, 
             text=BULBASAUR_MSG.text, 
-            sender_timestamp=BULBASAUR_MSG.sender_timestamp)
+            client_msg_id=BULBASAUR_MSG.client_msg_id)
     )
 
     server_msg = await client.receive()
@@ -399,7 +397,7 @@ async def test_cs_client_submit_message_success() -> None:
             "sender": CLIENT1_USERNAME,
             "payload": {
                 "text": CLIENT1_MSG.text,
-                "sender_timestamp": CLIENT1_MSG.sender_timestamp
+                "client_msg_id": CLIENT1_MSG.client_msg_id
             },
         }
     )
@@ -454,7 +452,7 @@ async def test_cs_client_submit_message_fail() -> None:
             "sender": CLIENT1_USERNAME,
             "payload": {
                 "text": CLIENT1_MSG.text,
-                "sender_timestamp": CLIENT1_MSG.sender_timestamp
+                "client_msg_id": CLIENT1_MSG.client_msg_id
             },
         }
     )
@@ -532,9 +530,9 @@ async def test_integrate_client_join() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
+                                    client_msg_id=BULBASAUR_MSG.client_msg_id)
                 ]
             }
         )
@@ -550,13 +548,13 @@ async def test_integrate_client_join() -> None:
                 {
                     "sender": ARCEUS_MSG.sender,
                     "text":ARCEUS_MSG.text,
-                    "sender_timestamp": ARCEUS_MSG.sender_timestamp,
+                    "client_msg_id": ARCEUS_MSG.client_msg_id,
                     "log_index": 1,
                 },
                 {
                     "sender": BULBASAUR_MSG.sender,
                     "text": BULBASAUR_MSG.text,
-                    "sender_timestamp": BULBASAUR_MSG.sender_timestamp,
+                    "client_msg_id": BULBASAUR_MSG.client_msg_id,
                     "log_index": 2,
                 },
             ]
@@ -619,7 +617,7 @@ async def test_integrate_client_submit_message_accepted() -> None:
                     "payload": {
                         "sender": CLIENT1_MSG.sender,
                         "text": CLIENT1_MSG.text,
-                        "sender_timestamp": CLIENT1_MSG.sender_timestamp
+                        "client_msg_id": CLIENT1_MSG.client_msg_id
                     },
                 },
             }
@@ -732,7 +730,7 @@ async def test_integrate_client_server_push() -> None:
                     "payload": {
                         "sender": DITTO_MSG.sender,
                         "text": DITTO_MSG.text,
-                        "sender_timestamp": DITTO_MSG.sender_timestamp
+                        "client_msg_id": DITTO_MSG.client_msg_id
                     },
                 },
             }
@@ -751,7 +749,7 @@ async def test_integrate_client_server_push() -> None:
         assert history[-1] == {
             "sender": DITTO_MSG.sender,
             "text": DITTO_MSG.text,
-            "sender_timestamp": DITTO_MSG.sender_timestamp,
+            "client_msg_id": DITTO_MSG.client_msg_id,
             "log_index": 4,
         }
 
@@ -841,19 +839,19 @@ async def test_integrate_client_rejoin() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(3, sender=CLIENT1_MSG.sender, text=CLIENT1_MSG.text, 
-                                   sender_timestamp=CLIENT1_MSG.sender_timestamp),
+                                   client_msg_id=CLIENT1_MSG.client_msg_id),
                     history_entry(4, sender=DITTO_MSG.sender, text=DITTO_MSG.text,
-                                   sender_timestamp=DITTO_MSG.sender_timestamp),
+                                   client_msg_id=DITTO_MSG.client_msg_id),
                     history_entry(
                         5, sender=EEVEE_MSG.sender, text=EEVEE_MSG.text,
-                        sender_timestamp=EEVEE_MSG.sender_timestamp, term=2),
+                        client_msg_id=EEVEE_MSG.client_msg_id, term=2),
                     history_entry(
                         6, sender=FROAKIE_MSG.sender, text=FROAKIE_MSG.text,
-                        sender_timestamp=FROAKIE_MSG.sender_timestamp, term=2
+                        client_msg_id=FROAKIE_MSG.client_msg_id, term=2
                     ),
                 ]
             }
@@ -932,9 +930,9 @@ async def test_integrate_two_clients() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
+                                    client_msg_id=BULBASAUR_MSG.client_msg_id)
                 ]
             }
         )
@@ -955,9 +953,9 @@ async def test_integrate_two_clients() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=ARCEUS_MSG.sender_timestamp),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=BULBASAUR_MSG.sender_timestamp)
+                                    client_msg_id=BULBASAUR_MSG.client_msg_id)
                 ]
             }
         )
@@ -990,7 +988,7 @@ async def test_integrate_two_clients() -> None:
                     "payload": {
                         "sender": CLIENT1_USERNAME,
                         "text": CLIENT1_MSG.text,
-                        "sender_timestamp": CLIENT1_MSG.sender_timestamp
+                        "client_msg_id": CLIENT1_MSG.client_msg_id
                     },
                 },
             }

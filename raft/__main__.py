@@ -11,6 +11,7 @@ import asyncio
 
 from config import load_config
 from logging_setup import setup_logging
+from metrics import MetricsCollector
 from raft.node import RaftNode
 from raft.types import NodeId
 
@@ -29,6 +30,7 @@ async def main() -> None:
     cluster = load_config(args.config)
     logger = setup_logging(f"node-{args.node_id}", cluster.logging)
     node = RaftNode(cluster.raft_config_for(NodeId(args.node_id)))
+    node.metrics = MetricsCollector(f"metrics_node_{args.node_id}.jsonl")
 
     logger.info("starting raft node %s", args.node_id)
     await node.start()

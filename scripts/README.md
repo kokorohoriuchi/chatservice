@@ -34,3 +34,29 @@ uv run python -m client \
 Change `--port` to reach a different chat server (`9001`, `9002`, or `9003` in
 the example topology) and `--username` to join under a different name. Type a
 message and press Enter to send it. Press Ctrl+D (or Ctrl+C) to leave.
+
+## `benchmark.py`
+
+Boots a cluster, connects clients spread across every chat server, sends a fixed
+number of messages, and prints a per-metric summary. Servers and nodes scale
+independently, so the two axes can be measured separately.
+
+Run from the repository root.
+
+```bash
+uv run python scripts/benchmark.py --nodes 3 --servers-per-node 2 --clients 6 --messages 300
+```
+
+It writes the metrics files under `benchmark_out/`. Flags are
+`--nodes`, `--servers-per-node`, `--clients`, `--messages`, `--rate`, and
+`--out`.
+
+## `report_metrics.py`
+
+Prints a summary table for metrics files, either a directory of
+`metrics_*.jsonl` files or individual files.
+
+```bash
+uv run python scripts/report_metrics.py benchmark_out
+uv run python scripts/report_metrics.py metrics_client_alice.jsonl
+```

@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
+from contextlib import contextmanager
+from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
+from metrics import MetricType
 from raft import election
 from raft.types import (
     AppendEntries,
@@ -117,6 +120,7 @@ async def propose(node: RaftNode, command: Command) -> ProposalResult:
     if node.role == Role.LEADER:
         entry = LogEntry(index=node.last_log_index + 1, term=node.current_term, command=command)
         node.log.append(entry)
+        _record_append(node, entry.index)
         logger.debug("node %s appended entry %d term %d", node.node_id, entry.index, entry.term)
         if node.peers:
             # Replicate in the background so the proposer gets its answer
@@ -306,6 +310,7 @@ async def advance_commit_index(node: RaftNode) -> None:
         if replicas >= node.majority:
             node.commit_index = index
             logger.debug("node %s committed up to %d", node.node_id, index)
+            _record_commit_metrics(node, index)
             break
 
     await apply_committed_entries(node)
@@ -326,7 +331,8 @@ async def apply_committed_entries(node: RaftNode) -> None:
         if node.chat_api is None:
             continue  
         try:
-            await node.chat_api.notify_committed_entry(entry)
+            with _measure_broadcast(node):
+                await node.chat_api.notify_committed_entry(entry)
         except Exception:
             logger.exception("node %s failed to push entry %d", node.node_id, entry.index)
 
@@ -355,3 +361,55 @@ def _spawn(coroutine: Coroutine[Any, Any, None]) -> None:
     task = asyncio.create_task(coroutine)
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
+
+
+# How often the leader records a throughput sample, in seconds.
+THROUGHPUT_WINDOW_SECONDS = 5.0
+
+
+def _record_append(node: RaftNode, index: int) -> None:
+    """Remember when an entry was appended, so COMMIT_LATENCY can be measured."""
+    if node.metrics is not None:
+        node.append_times[index] = perf_counter()
+
+
+def _record_commit_metrics(node: RaftNode, index: int) -> None:
+    """Record COMMIT_LATENCY for a newly committed entry and sample throughput."""
+    if node.metrics is None:
+        return
+
+    appended_at = node.append_times.pop(index, None)
+    if appended_at is not None:
+        node.metrics.record_duration(
+            MetricType.COMMIT_LATENCY, (perf_counter() - appended_at) * 1000
+        )
+
+    node.throughput_count += 1
+    elapsed = perf_counter() - node.throughput_window_start
+    if elapsed >= THROUGHPUT_WINDOW_SECONDS:
+        node.metrics.record_throughput(node.throughput_count, elapsed)
+        node.throughput_count = 0
+        node.throughput_window_start = perf_counter()
+
+
+@contextmanager
+def _measure_broadcast(node: RaftNode) -> Iterator[None]:
+    """Time a broadcast push and record BROADCAST_LATENCY on success."""
+    if node.metrics is None:
+        yield
+        return
+    started = perf_counter()
+    yield
+    node.metrics.record_duration(
+        MetricType.BROADCAST_LATENCY, (perf_counter() - started) * 1000
+    )
+
+
+def flush_throughput(node: RaftNode) -> None:
+    """Record the final throughput window, if any commits are pending."""
+    if node.metrics is None or node.throughput_count == 0:
+        return
+    elapsed = perf_counter() - node.throughput_window_start
+    node.metrics.record_throughput(node.throughput_count, elapsed)
+    node.throughput_count = 0
+    node.throughput_window_start = perf_counter()

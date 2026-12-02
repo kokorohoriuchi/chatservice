@@ -166,7 +166,7 @@ class ChatServer:
         msg = ChatMessage(
             sender=entry.command.payload["sender"],
             text=entry.command.payload["text"],
-            sender_timestamp=entry.command.payload["sender_timestamp"],
+            client_msg_id=entry.command.payload["client_msg_id"],
             log_index=entry.index
         )
         

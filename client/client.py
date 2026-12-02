@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from itertools import count
+from time import perf_counter
 
 from websockets.asyncio.client import ClientConnection, connect
 
@@ -49,6 +51,8 @@ class ChatClient:
         self.listen_task: asyncio.Task[None] | None = None
         self.pending_send_message_reply: asyncio.Future[ServerMessage] | None = None
         self.pending_join_reply: asyncio.Future[ServerMessage] | None = None
+        self._msg_counter = count(1)
+        self._pending_e2e: dict[str, float] = {}
 
     async def connect(self) -> None:
         """Open the connection and send a JOIN for this client's username.
@@ -122,12 +126,16 @@ class ChatClient:
         logger.debug("Sending SEND_MESSAGE to server %s:%s", self.host, self.port)
         meas_id = self.metrics.start_measure(MetricType.SUBMIT_RTT)
         
+        client_msg_id = f"{self.username}-{next(self._msg_counter)}"
         chat_message = ChatMessage(
             sender=self.username,
             text=text,
-            sender_timestamp=self.metrics.create_e2e_timestamp(),
+            client_msg_id=client_msg_id,
             log_index=None, # None used by client because raft leader issues the log_index
         )
+        # Remember when this message was sent so the returning broadcast can be
+        # timed on this same clock, with no cross-machine clock comparison.
+        self._pending_e2e[client_msg_id] = perf_counter()
         
         client_message = ClientMessage(
             type=ClientMessageType.SEND_MESSAGE,
@@ -204,8 +212,11 @@ class ChatClient:
                         
                 if decoded_message.type is ServerMessageType.NEW_MESSAGE:
                     chat_message = csmessage.chat_message_from_dict(decoded_message.payload)
-                    self.metrics.record_e2e_latency(
-                        chat_message.sender_timestamp, csmessage.chat_message_to_dict(chat_message))
+                    sent_at = self._pending_e2e.pop(chat_message.client_msg_id, None)
+                    if sent_at is not None:
+                        self.metrics.record_duration(
+                            MetricType.E2E_SELF_LATENCY, (perf_counter() - sent_at) * 1000
+                        )
                     self.history_writer.append(chat_message)
                     self._print_server_message(chat_message)
                     

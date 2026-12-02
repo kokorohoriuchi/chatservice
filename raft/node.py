@@ -9,6 +9,7 @@ no duplicated attribute declarations.
 from __future__ import annotations
 
 import asyncio
+from time import perf_counter
 from typing import TYPE_CHECKING
 
 from raft import election, replication
@@ -27,6 +28,7 @@ from raft.types import (
 )
 
 if TYPE_CHECKING:
+    from metrics import MetricsCollector
     from raft.networking.chat_api import ChatApiServer
     from raft.networking.peer_client import PeerClient
     from raft.networking.peer_server import PeerServer
@@ -65,6 +67,13 @@ class RaftNode:
         self.peer_server: PeerServer | None = None
         self.peer_client: PeerClient | None = None
         self.chat_api: ChatApiServer | None = None
+
+        # Optional performance instrumentation. None disables all measurement, so
+        # tests and the harness run without writing metrics files.
+        self.metrics: MetricsCollector | None = None
+        self.append_times: dict[int, float] = {}
+        self.throughput_count: int = 0
+        self.throughput_window_start: float = perf_counter()
 
     # ------------------------------------------------------------------
     # Shared derived state. Both election.py and replication.py need these,
@@ -111,6 +120,10 @@ class RaftNode:
     async def stop(self) -> None:
         """Stop the election timer, both servers, and the peer client."""
         self.running = False
+
+        if self.metrics is not None:
+            # Flush the final throughput window so a short run still reports one.
+            replication.flush_throughput(self)
 
         if self.election_timer_task is not None:
             self.election_timer_task.cancel()

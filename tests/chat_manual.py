@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 from config import load_config
-from metrics import MetricsCollector
 from raft.networking.chat_api import ChatRaftMessageType
 from tests.test_chat import (
     ARCEUS_MSG,
@@ -34,10 +33,6 @@ SERVER_ID = "chat1"
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG)
 logger.setLevel(logging.DEBUG)
-
-metrics_collector = MetricsCollector("blablablalb")
-DUMMY_TS1 = metrics_collector.create_e2e_timestamp()
-DUMMY_TS2 = metrics_collector.create_e2e_timestamp()
 
 async def test_cli_send_message() -> None:
     
@@ -95,9 +90,9 @@ async def test_cli_send_message() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=DUMMY_TS1),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=DUMMY_TS2),
+                                    client_msg_id=BULBASAUR_MSG.client_msg_id),
                 ]
             }
         )
@@ -126,9 +121,9 @@ async def test_cli_send_message() -> None:
             {
                 "entries": [
                     history_entry(1, sender=ARCEUS_MSG.sender, text=ARCEUS_MSG.text,
-                                    sender_timestamp=DUMMY_TS1),
+                                    client_msg_id=ARCEUS_MSG.client_msg_id),
                     history_entry(2, sender=BULBASAUR_MSG.sender, text=BULBASAUR_MSG.text, 
-                                    sender_timestamp=DUMMY_TS2),
+                                    client_msg_id=BULBASAUR_MSG.client_msg_id),
                 ]
             }
         )
@@ -168,7 +163,7 @@ async def test_cli_send_message() -> None:
                         "payload": {
                             "sender": command_payload["sender"],
                             "text": command_payload["text"],
-                            "sender_timestamp": command_payload["sender_timestamp"],
+                            "client_msg_id": command_payload["client_msg_id"],
                         },
                     },
                 }
