@@ -71,11 +71,6 @@ uv run python -m client \
 
 Type a message and press Enter to send it. Press Ctrl+D (or Ctrl+C) to leave.
 
-## Deployment
-
-See [docs/deployment.md](docs/deployment.md) for the step-by-step guide to
-running the cluster across the three university VMs.
-
 ## Work division
 
 This is a rough division of each person's main responsibility
