@@ -1,10 +1,4 @@
-"""The chat server's client for its local Raft node.
-
-This is the chat server's side of the chat API defined in
-raft/networking/chat_api.py. The connection is bidirectional, so a proposal is
-awaited through a future while unsolicited committed entries are dispatched to a
-registered handler.
-"""
+"""The chat server's client for its local Raft node."""
 
 from __future__ import annotations
 
@@ -45,11 +39,7 @@ class RaftClient:
         self.committed_entry_handler: CommittedEntryHandler | None = None
 
     async def connect(self) -> None:
-        """Open the connection to the local Raft node and start listening.
-
-        Start _listen as a background task. Called by
-        ChatServer.start_chat_server.
-        """
+        """Open the connection to the local Raft node and start listening."""
         logger.debug("Connecting to raft node %s:%s", self.host, self.port)
         
         try:
@@ -67,15 +57,7 @@ class RaftClient:
         
 
     async def propose(self, command: Command) -> ProposalResult:
-        """Send a CR_PROPOSE_REQUEST and await the matching CR_PROPOSE_REPLY.
-
-        A missing connection, a write error, or a silent Raft node all come back
-        as a rejected result rather than an exception, so the chat server can
-        always answer the client.
-
-        Write the request, then await self.pending_proposal, which _listen
-        resolves. Called by ChatServer.handle_propose_message.
-        """
+        """Send a CR_PROPOSE_REQUEST and await the matching CR_PROPOSE_REPLY."""
         logger.debug("Sending CR_PROPOSE_REQUEST to raft node %s:%s", 
                      self.host, self.port)
         
@@ -113,21 +95,14 @@ class RaftClient:
         
 
     def set_committed_entry_handler(self, handler: CommittedEntryHandler) -> None:
-        """Register the callback for pushed COMMITTED_ENTRY messages.
-
-        Called by ChatServer.start_chat_server with handle_committed_entry.
-        """
+        """Register the callback for pushed COMMITTED_ENTRY messages."""
         self.committed_entry_handler = handler
 
 
     async def request_history(
         self, from_index: int = 1, to_index: int | None = None
     ) -> HistoryReply:
-        """Send a CR_HISTORY_REQUEST and await the matching CR_HISTORY_REPLY.
-
-        Write the request, then await self.pending_history, which _listen
-        resolves. Called by ChatServer.request_history.
-        """
+        """Send a CR_HISTORY_REQUEST and await the matching CR_HISTORY_REPLY."""
         
         logger.debug("Sending CR_HISTORY_REQUEST to raft node %s:%s", self.host, self.port)
         
@@ -162,10 +137,7 @@ class RaftClient:
             
 
     async def close(self) -> None:
-        """Cancel the listener and close the connection.
-
-        Called by ChatServer.stop.
-        """      
+        """Cancel the listener and close the connection."""      
         logger.debug("Cancelling listen_task, closing connection to raft node %s:%s", 
             self.host, self.port)
         
@@ -186,14 +158,7 @@ class RaftClient:
 
 
     async def _listen(self) -> None:
-        """Read pushed messages and resolve the pending request when its reply arrives.
-
-        Use serialization.read_message. Dispatch CR_COMMITTED_ENTRY_PUSH to
-        self.committed_entry_handler, CR_PROPOSE_REPLY to self.pending_proposal,
-        and CR_HISTORY_REPLY to self.pending_history.
-        (serialization.proposal_result_from_dict, serialization.entry_from_dict,
-        serialization.history_reply_from_dict)
-        """
+        """Read pushed messages and resolve the pending request when its reply arrives."""
         
         if self.reader is None:
             raise RuntimeError("RaftClient listener started before connection established")

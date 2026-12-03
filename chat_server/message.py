@@ -1,9 +1,4 @@
-"""Chat message types and the client protocol.
-
-This module owns the schema of Command.payload, which is why Raft can treat a
-Command as opaque. It also defines the wire protocol between a chat client and a
-chat server.
-"""
+"""Chat message types and the client protocol."""
 
 from __future__ import annotations
 

@@ -1,35 +1,35 @@
 # Architecture
 
-A distributed group chat built on a from-scratch Raft implementation. Every
-participant machine runs two processes, a chat server and a Raft node, and all
-state is held in memory.
+A distributed group chat built on a from-scratch Raft implementation.
 
 ## Processes and connections
 
+Example local cluster
+
 ```mermaid
 flowchart TB
-    subgraph M1["Machine 1"]
+    subgraph M1["Group 1"]
         C1["Chat client"]
         CS1["Chat server<br/>chat1"]
         R1["Raft node<br/>node1"]
         C1 -->|"WS :9001"| CS1
-        CS1 <-->|"TCP chat API :8001"| R1
+        CS1 <-->|"RPC chat API :8001"| R1
     end
 
-    subgraph M2["Machine 2"]
+    subgraph M2["Group 2"]
         C2["Chat client"]
         CS2["Chat server<br/>chat2"]
         R2["Raft node<br/>node2"]
         C2 -->|"WS :9002"| CS2
-        CS2 <-->|"TCP chat API :8002"| R2
+        CS2 <-->|"RPC chat API :8002"| R2
     end
 
-    subgraph M3["Machine 3"]
+    subgraph M3["Group 3"]
         C3["Chat client"]
         CS3["Chat server<br/>chat3"]
         R3["Raft node<br/>node3"]
         C3 -->|"WS :9003"| CS3
-        CS3 <-->|"TCP chat API :8003"| R3
+        CS3 <-->|"RPC chat API :8003"| R3
     end
 
     R1 <-->|"RPC peer :7001"| R2
@@ -55,13 +55,6 @@ so the enum tells you at a glance which link it crosses.
    `RR_APPEND_ENTRIES_REPLY`, and the two forwarding messages
    `RR_FORWARD_PROPOSAL` and `RR_FORWARD_PROPOSAL_REPLY`.
 
-The relative wire strings are the original short forms (`JOIN`,
-`PROPOSE_REQUEST`, `APPEND_ENTRIES`), so the enum value and the enum member
-name differ by design. Read the member name for meaning.
-
-Each chat server is pinned to exactly one Raft node, and that pairing comes from
-the configuration file. A chat server never talks to a remote Raft node.
-
 ## Message lifecycle
 
 The path a chat message takes from one client to every other client.
@@ -85,16 +78,17 @@ The path a chat message takes from one client to every other client.
 8. `RaftNode.apply_committed_entries` applies every newly committed entry and
    calls `ChatApiServer.notify_committed_entry` for each one.
 9. `ChatApiServer` pushes a COMMITTED_ENTRY to its chat server.
-10. `ChatServer.handle_committed_entry` converts the entry with
-    `message.from_command` and then calls `ChatServer.broadcast_message`.
+10. `ChatServer.handle_committed_entry` builds a `ChatMessage` from the entry's
+    command payload and log index, then calls `ChatServer.broadcast_message`.
 11. Every connected chat client receives a NEW_MESSAGE.
 
 Note that step 5 returning `accepted=True` means the entry was appended to the
 leader's log, not that it is committed. The chat server broadcasts only in step
 10, after the commit.
 
-The chat server keeps no history. It is a relay between its clients and its Raft
-node, so each client builds its own view of the conversation from the stream.
+The chat server keeps no history of its own. It is a relay between its clients
+and its Raft node. Each client builds its own view of the conversation, from the
+live broadcasts and from the history the server serves on join.
 
 ## Message flow, step by step
 
@@ -163,6 +157,10 @@ This is a prototype, so several things the Raft may require are absent.
 Main focus is to keep shared distributed state, synchronization
 and consistency, and consensus between Raft nodes.
 
-- **No persistence.** `currentTerm`, `votedFor`, and the log are held in memory only.
-- **No log compaction.** There is no snapshotting, so the log grows without bound.
-- **No replay for a reconnecting chat server.** COMMITTED_ENTRY messages are pushed to whoever is connected at the time. A chat server that was down misses them, and because the server keeps no history, a client that connects later sees only messages sent after it connected.
+- **No persistence.** terms and the log are held in memory only.
+- **No log compaction.** There is no snapshotting, so the log grows without bound
+  and old entries currently cannot be deleted.
+- **No replay for a reconnecting chat server.** COMMITTED_ENTRY messages are
+  pushed to whoever is connected at the time, so a chat server that was down
+  misses the live pushes. A client that connects later still catches up, because
+  the server serves history from its local Raft node's committed log on join.

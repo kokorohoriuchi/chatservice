@@ -3,11 +3,6 @@
 Every function here takes the RaftNode as its first argument and mutates that
 node's state directly. RaftNode's methods are thin delegations to these
 functions, so this module is where the election logic is implemented.
-
-This module also owns the leader's heartbeat task, because a heartbeat exists to
-stop followers from starting elections. A heartbeat is an empty AppendEntries, so
-the loop calls replication.broadcast_append_entries rather than building the
-message itself. The role transitions below start and stop it.
 """
 
 from __future__ import annotations

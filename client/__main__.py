@@ -1,8 +1,4 @@
-"""Entry point for the interactive chat client.
-
-Connects to a chat server, sends whatever the user types, and prints incoming
-messages.
-"""
+"""Entry point for the interactive chat client."""
 
 from __future__ import annotations
 

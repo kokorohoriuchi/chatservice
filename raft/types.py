@@ -150,7 +150,7 @@ class RaftConfig:
     peer_port: int
     chat_api_host: str
     chat_api_port: int
-    election_timeout_range: tuple[float, float] = (0.15, 0.30)
+    election_timeout_range: tuple[float, float] = (0.30, 0.60)
     heartbeat_interval: float = 0.05
 
     def __post_init__(self) -> None:

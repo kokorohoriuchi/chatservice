@@ -1,6 +1,3 @@
-"""
-"""
-
 from __future__ import annotations
 
 import json
@@ -10,17 +7,10 @@ from chat_server.message import ChatMessage
 
 
 class HistoryWriter:
-    """Persist and retrieve a client's chat history using a JSONL file.
-
-    Each line of the file stores one ChatMessage as a JSON object.
-    The file persists chat history because the server does not save any history,
-    while the raft nodes only save the most recent history.
-    """
+    """Persist and retrieve a client's chat history using a JSONL file."""
     
     def __init__(self, filename: str) -> None:
-        """Create a chat history backed by a JSONL file.
-
-        """
+        """Create a chat history backed by a JSONL file."""
         path = Path("client") / filename
         if path.suffix:
             path = path.with_suffix(".jsonl")
@@ -31,9 +21,7 @@ class HistoryWriter:
     
     
     def append(self, message: ChatMessage) -> None:
-        """Append a committed chat message to the history file.
-
-        """
+        """Append a committed chat message to the history file."""
         with self.path.open("a", encoding="utf-8") as file:
             json.dump(
                 {
@@ -48,11 +36,7 @@ class HistoryWriter:
 
 
     def all_messages(self) -> list[ChatMessage]:
-        """Load and return the complete chat history.
-        
-        Reads the entire JSONL file and reconstructs every stored
-        ChatMessage.
-        """
+        """Load and return the complete chat history."""
         if not self.path.exists():
             return []
 
@@ -80,12 +64,7 @@ class HistoryWriter:
     
     
     def merge_history(self, messages: list[ChatMessage]) -> None:
-        """Merge a history snapshot received from the server.
-
-        The server may only provide recent history. Existing local
-        messages are preserved. Messages whose log_index is already
-        present locally are ignored.
-        """
+        """Merge a history snapshot received from the server."""
         local_messages = self.all_messages()
 
         known_indices = {
@@ -112,9 +91,7 @@ class HistoryWriter:
         
         
     def replace_history(self, messages: list[ChatMessage]) -> None:
-        """Rewrite entire chat history with the snapshot received from the server
-
-        """
+        """Rewrite entire chat history with the snapshot received from the server"""
         messages = sorted(
             messages,
             key=lambda message: message.log_index or -1,
@@ -123,9 +100,7 @@ class HistoryWriter:
         
 
     def latest_log_index(self) -> int:
-        """Return the highest log index stored locally.
-
-        """
+        """Return the highest log index stored locally."""
         messages = self.all_messages()
 
         if not messages:
@@ -141,9 +116,7 @@ class HistoryWriter:
     
     
     def _rewrite(self, messages: list[ChatMessage]) -> None:
-        """Rewrite the JSONL file from a collection of messages.
-
-        """
+        """Rewrite the JSONL file from a collection of messages."""
         with self.path.open("w", encoding="utf-8") as file:
             for message in messages:
                 json.dump(

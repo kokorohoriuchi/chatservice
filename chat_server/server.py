@@ -1,8 +1,7 @@
 """The chat server.
 
 Accepts chat client connections, turns client messages into Raft proposals, and
-broadcasts messages only once Raft has committed them. The server keeps no
-history. It is a relay between its clients and its Raft node.
+broadcasts messages only once Raft has committed them.
 """
 
 from __future__ import annotations
@@ -27,10 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 class ChatServer:
-    """Relays between chat clients and the local Raft node.
-
-    Constructed by chat_server/__main__.py.
-    """
+    """Relays between chat clients and the local Raft node."""
 
     def __init__(
         self,
@@ -46,12 +42,8 @@ class ChatServer:
         self.clients: dict[str, ServerConnection] = {}
 
     async def start_chat_server(self) -> None:
-        """Register the Raft handler, connect to Raft, and accept chat clients.
+        """Register the Raft handler, connect to Raft, and accept chat clients."""
 
-        Call RaftClient.set_committed_entry_handler with handle_committed_entry,
-        then RaftClient.connect, then bind the client listener. Called by
-        chat_server/__main__.py.
-        """
         logger.debug("Connecting to raft node %s:%s", self.raft_client.host, self.raft_client.port)
         
         self.raft_client.set_committed_entry_handler(self.handle_committed_entry)
@@ -66,10 +58,8 @@ class ChatServer:
         
 
     async def stop(self) -> None:
-        """Close every client connection, the listener, and the Raft client.
+        """Close every client connection, the listener, and the Raft client."""
 
-        Call RaftClient.close. Called by chat_server/__main__.py.
-        """
         logger.info(
             "Stopping server %s:%d, client connections, listener, and raft client", 
             self.host, self.port
@@ -94,11 +84,8 @@ class ChatServer:
     async def handle_client_message(
         self, client_id: str, message: ClientMessage, connection: ServerConnection
     ) -> None:
-        """Route one client message to the matching handler.
+        """Route one client message to the matching handler."""
 
-        CS_SEND_MESSAGE calls handle_propose_message with csmessage.to_command, and sends SC_ERROR
-        if rejected.
-        """
         if message.type is ClientToServerMessageType.CS_JOIN:
             await self.handle_join(client_id, connection)
             await self.request_history(client_id, from_index=1, to_index=None)
@@ -122,15 +109,13 @@ class ChatServer:
         self.clients[client_id] = connection
         
         logger.info("Client %s connected to server", client_id)
-
                 
 
     async def handle_propose_message(
         self, command: Command, client_id : str
     ) -> None:
-        """Propose a command to Raft and report whether it was accepted.
+        """Propose a command to Raft and report whether it was accepted."""
 
-        """
         result = await self.raft_client.propose(command)
         logger.info("proposal is accepted: %s, \t\t reason: %s", 
                     result.accepted, result.error)
@@ -160,9 +145,8 @@ class ChatServer:
             
 
     async def handle_committed_entry(self, entry: LogEntry) -> None:
-        """Convert a committed entry to a message and broadcast it.
+        """Convert a committed entry to a message and broadcast it."""
 
-        """
         msg = ChatMessage(
             sender=entry.command.payload["sender"],
             text=entry.command.payload["text"],
@@ -179,10 +163,8 @@ class ChatServer:
     async def request_history(
         self, client_id: str, from_index: int = 1, to_index: int | None = None
     ) -> None:
-        """Serve a client's history request from the local Raft node.
+        """Serve a client's history request from the local Raft node."""
 
-        Call RaftClient.request_history and send the entries to the client.
-        """
         try:
             history_reply = await self.raft_client.request_history(from_index, to_index)
         except Exception as exc:
@@ -210,10 +192,8 @@ class ChatServer:
         
 
     async def broadcast_message(self, message: ChatMessage) -> None:
-        """Send a committed message to every connected chat client.
+        """Send a committed message to every connected chat client."""
 
-        Call _send_to_client for each entry in self.clients.
-        """
         server_msg = ServerMessage(
             type=ServerToClientMessageType.SC_NEW_MESSAGE_PUSH,
             payload=csmessage.chat_message_to_dict(message)
@@ -233,10 +213,8 @@ class ChatServer:
         
 
     async def _handle_client_connection(self, connection: ServerConnection) -> None:
-        """Register a chat client and serve its messages until it disconnects.
+        """Register a chat client and serve its messages until it disconnects."""
 
-        Use csmessage.receive_message, then handle_client_message.
-        """
         peer = connection.remote_address
         raw_client_id: str | None = None
         
@@ -279,10 +257,8 @@ class ChatServer:
             await connection.close()
 
     async def _send_to_client(self, client_id: str, message: ServerMessage) -> None:
-        """Send one message to a single chat client.
-
-        Use csmessage.send_message.
-        """
+        """Send one message to a single chat client."""
+        
         connection = self.clients[client_id]
         await csmessage.send_message(
             connection,

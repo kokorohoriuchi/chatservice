@@ -1,8 +1,4 @@
-"""Entry point for one Raft node process.
-
-Loads the cluster configuration, builds the RaftConfig for the requested node,
-constructs the RaftNode, and runs it until interrupted.
-"""
+"""Entry point for one Raft node process."""
 
 from __future__ import annotations
 

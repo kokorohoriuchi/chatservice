@@ -55,10 +55,7 @@ class ChatClient:
         self._pending_e2e: dict[str, float] = {}
 
     async def connect(self) -> None:
-        """Open the connection and send a CS_JOIN for this client's username.
-
-        Called by client/__main__.py.
-        """
+        """Open the connection and send a CS_JOIN for this client's username."""
         logger.debug("Connecting to server %s:%s", self.host, self.port)
         meas_id = self.metrics.start_measure(MetricType.JOIN_LATENCY)
         
@@ -116,9 +113,7 @@ class ChatClient:
         
                 
     async def send_message(self, text: str) -> None:
-        """Send a CS_SEND_MESSAGE to the chat server.
-
-        """
+        """Send a CS_SEND_MESSAGE to the chat server."""
 
         if self.connection is None:
             raise RuntimeError("Client is not connected to server")
@@ -180,11 +175,7 @@ class ChatClient:
             
 
     async def listen(self) -> None:
-        """Read server messages and print them until the connection closes.
-
-        Use csmessage.receive_message, then
-        csmessage.decode_server_message and _print_server_message.
-        """
+        """Read server messages and print them until the connection closes."""
         
         if self.connection is None:
             raise RuntimeError("Client is not connected to server")
@@ -268,13 +259,7 @@ class ChatClient:
             self.connection = None
             
     def _build_history(self, message: ServerMessage) -> list[ChatMessage]:
-        """Merge a SC_JOIN_REPLY history snapshot into the local history.
-
-        Convert the server's history snapshot into ChatMessages and merge it
-        into the client's local history. If the local history cannot be merged,
-        replace it with the server snapshot. Returns the messages that were not
-        already stored locally, so the caller can print them.
-        """
+        """Merge a SC_JOIN_REPLY history snapshot into the local history."""
         history = [
             csmessage.chat_message_from_dict(chat_message_dict) 
                    for chat_message_dict in message.payload["history"]

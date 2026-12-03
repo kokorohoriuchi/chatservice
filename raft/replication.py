@@ -4,9 +4,6 @@ Every function here takes the RaftNode as its first argument and mutates that
 node's state directly. RaftNode's methods are thin delegations to these
 functions, so this module is where the replication logic is implemented.
 
-The leader's heartbeat task lives in election.py, because a heartbeat exists to
-suppress elections. It calls broadcast_append_entries below.
-
 Log indices are 1-based: entry i is node.log[i - 1], and index 0 means "before
 the first entry" with term 0.
 

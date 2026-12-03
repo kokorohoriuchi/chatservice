@@ -1,8 +1,4 @@
-"""Entry point for one chat server process.
-
-Loads the cluster configuration, resolves which Raft node this chat server is
-pinned to, constructs the RaftClient and ChatServer, and runs until interrupted.
-"""
+"""Entry point for one chat server process."""
 
 from __future__ import annotations
 

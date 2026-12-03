@@ -35,11 +35,7 @@ if TYPE_CHECKING:
 
 
 class RaftNode:
-    """One Raft consensus participant, owning all shared Raft state.
-
-    The election and replication logic lives in election.py and replication.py
-    as free functions that take this node.
-    """
+    """One Raft consensus participant, owning all shared Raft state."""
 
     def __init__(self, config: RaftConfig) -> None:
         """Store the configuration and initialize every field to its follower default."""
@@ -68,8 +64,7 @@ class RaftNode:
         self.peer_client: PeerClient | None = None
         self.chat_api: ChatApiServer | None = None
 
-        # Optional performance instrumentation. None disables all measurement, so
-        # tests and the harness run without writing metrics files.
+        # Optional performance instrumentation
         self.metrics: MetricsCollector | None = None
         self.append_times: dict[int, float] = {}
         self.throughput_count: int = 0
